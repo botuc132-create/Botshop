@@ -45,7 +45,7 @@ LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO').upper()
 # optional QR variables have not been added to Railway Variables.
 # Railway environment values always take precedence over these defaults.
 QR_BANK = os.getenv('QR_BANK', 'VietinBank').strip() or 'VietinBank'
-QR_ACCOUNT = os.getenv('QR_ACCOUNT', '102886882160').strip() or '102886882160'
+QR_ACCOUNT = os.getenv('QR_ACCOUNT', '106888702650').strip() or '106888702650'
 QR_HOLDER = os.getenv('QR_HOLDER', 'BACH CONG HIEU HUY').strip() or 'BACH CONG HIEU HUY'
 QR_TEMPLATE = os.getenv('QR_TEMPLATE', 'compact').strip()
 QR_SHOWINFO = os.getenv('QR_SHOWINFO', 'false').strip().lower()
