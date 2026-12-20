@@ -1,57 +1,93 @@
-# Jinny Cheat Bot + Mini App (một dịch vụ duy nhất)
+# JINNY SHOP — Mini App giao diện mới (nối API cũ)
 
-Dự án chạy Telegram bot polling và Mini App/API trong **một tiến trình Python**. `bot.py` dùng chung PostgreSQL cho bot và Mini App; không cần tạo thêm web service.
+Bản này **giữ nguyên 100% backend** (`bot.py` y như file gốc — không sửa 1 dòng nào).
+Toàn bộ phần nối dữ liệu nằm trong `index.html`, gọi đúng các API cũ mà bot đã có.
 
-## File cần có trong thư mục gốc
+---
 
-- `bot.py` — Telegram bot, xác thực Telegram Mini App, API và quản trị.
-- `index.html` — giao diện Mini App (được `bot.py` phục vụ tại `/`).
-- `requirements.txt` — thư viện Python.
-- `railway.toml` / `Procfile` — cấu hình chạy `python bot.py`.
+## 1. File trong gói
 
-## Biến môi trường
+| File | Ghi chú |
+|---|---|
+| `bot.py` | **Bản gốc, không sửa** (API, webhook, admin bot Telegram đều giữ nguyên) |
+| `index.html` | Giao diện Mini App mới + lớp adapter nối API cũ + trang Admin trong Mini App |
+| `requirements.txt`, `env.example`, `Procfile`, `railway.toml` | Như cũ |
 
-Thiết lập trong Railway Variables hoặc file `.env` riêng trên VPS:
+Deploy y như trước: `pip install -r requirements.txt` → điền `.env` → `python bot.py`.
+`index.html` phải nằm **cùng thư mục** với `bot.py` (bot tự serve ở route `/`).
 
-- `BOT_TOKEN`: token bot từ BotFather.
-- `ADMIN_IDS`: Telegram ID của các admin, nhiều ID phân tách bằng dấu phẩy.
-- `DATABASE_URL`: URL PostgreSQL hiện tại của dự án. Dùng đúng database cũ để giữ user, số dư, lịch sử mua và kho key.
-- `MINI_APP_URL`: domain HTTPS công khai của service, ví dụ `https://ten-service.up.railway.app/`.
-- `PORT`: nền tảng tự cấp; mặc định `3000` nếu chạy VPS và không khai báo.
-- `QR_BANK`, `QR_ACCOUNT`, `QR_HOLDER`, `QR_TEMPLATE`, `QR_SHOWINFO`, `QR_MEMO_SUFFIX`: cấu hình QR (tùy chọn).
-- `SHOPHENRY_API_TOKEN`, `SHOPHENRY_API_URL`: chỉ cần nếu có sản phẩm Aim Hack dùng ShopHenry.
-- `LOG_LEVEL=INFO` (tùy chọn).
+---
 
-Không đưa `.env`, bot token hoặc database password lên GitHub.
+## 2. Đã nối với API cũ
 
-## Chạy
+| Chức năng trong Mini App | API cũ được gọi |
+|---|---|
+| Tải dữ liệu đầu trang | `GET /api/me` + `GET /api/catalog` |
+| Mua hàng (trừ số dư + gửi key qua Telegram) | `POST /api/purchases` |
+| Mã giảm giá | `POST /api/vouchers/validate` |
+| Nạp tiền (QR + nút "đã chuyển khoản") | `POST /api/deposits`, `POST /api/deposits/{id}/submitted`, `POST /api/deposits/{id}/cancel`, `GET /api/deposits/active` |
+| Trang Admin trong Mini App | `GET /api/admin/overview`, `POST /api/admin/action` |
 
-Cài thư viện: `pip install -r requirements.txt`
+Danh mục, sản phẩm, gói thời hạn, giá, tồn kho, ảnh danh mục đều đọc trực tiếp từ database
+của bot → **sửa ở đâu cũng đồng bộ ngay**, không có dữ liệu trùng.
 
-Chạy duy nhất một tiến trình: `python bot.py`
+---
 
-`bot.py` vừa khởi chạy Telegram polling vừa mở web server tại `0.0.0.0:$PORT`. Đặt `MINI_APP_URL` bằng domain HTTPS của service, sau đó gửi `/start` cho bot và bấm **🚀 Mở Jinny Cheat Mini App**.
+## 3. QR nạp tiền: 1 mã cố định / user
 
-## Admin trong Mini App
+- Nội dung chuyển khoản cố định của mỗi khách: **`NAP<ID Telegram>`** (VD: `NAP888888`).
+- QR lấy đúng **bank / số tài khoản / chủ tài khoản** mà server trả về (không hardcode, không sửa backend).
+- Số tiền trên QR = số tiền khách nhập (giữ nguyên, không bị reset khi refresh).
+- Nút **"TÔI ĐÃ CHUYỂN KHOẢN — KIỂM TRA NGAY"** vẫn như cũ: bấm là gửi yêu cầu cho Admin,
+  Admin bấm ✅ DUYỆT trong Telegram là tiền vào ví.
 
-Vào **Cá nhân → Quản trị Admin**. Danh sách chức năng được xác thực lại ở máy chủ theo `ADMIN_IDS`; việc ẩn nút trên giao diện không phải lớp bảo mật duy nhất. Có thể xem thống kê, tìm người dùng, khóa/mở khóa, cộng/trừ số dư, cấp/gỡ Sell, xem lịch sử, thêm danh mục/sản phẩm/key, cập nhật link hướng dẫn, gán ShopHenry ID, sửa giá, đổi tên/xóa danh mục/sản phẩm, xem kho, bật/tắt bảo trì, tải NewsEmoji và gửi broadcast.
+> ⚠️ Lưu ý: webhook SePay của bot chỉ tự cộng khi nội dung CK đúng dạng `SEVQR<ID>NAP<id đơn>`.
+> Vì mã đang để cố định `NAP<ID>` nên tiền sẽ **không auto cộng**, phải duyệt tay bằng nút
+> (hoặc Admin cộng tay trong phần Người dùng). Nếu muốn auto cộng trở lại thì phải dùng mã theo đơn.
 
-## Dữ liệu và thanh toán
+---
 
-Mini App và Telegram bot cùng sử dụng `DATABASE_URL`. Khi cập nhật code, không đổi sang database mới hoặc xóa volume/database cũ nếu muốn giữ số dư, người dùng, lịch sử và kho key.
+## 4. Trang Admin trong Mini App
 
-Tạo QR chỉ tạo đơn nạp `pending`. Khi người dùng bấm **ĐÃ CHUYỂN TIỀN**, bot gửi yêu cầu cho admin; tiền chỉ được cộng sau khi admin kiểm tra sao kê và duyệt. Source chưa có webhook đối soát ngân hàng tự động.
+Vào: **Cá Nhân → "MỞ BẢNG QUẢN TRỊ"** (hoặc menu ☰ → Quản Trị Shop). Chỉ tài khoản trong `ADMIN_IDS` thấy.
 
-## Kiểm tra sau deploy
+| Tab | Chức năng |
+|---|---|
+| **Tổng quan** | Thống kê user / tổng nạp / số dư · bật-tắt bảo trì |
+| **Danh mục & Sản phẩm** | Thêm/sửa/xóa danh mục, thêm sản phẩm, thêm gói thời hạn, đổi tên gói, sửa giá, sửa giá sell, dừng bán/bán lại, gán ID Shopyuri |
+| **Kho Key** | Xem tồn kho từng gói, dán nhiều key 1 lúc → thêm vào kho + bot tự thông báo khách |
+| **Người dùng** | Tìm theo ID/username, khóa/mở khóa, cấp quyền Seller, cộng/trừ số dư, xem lịch sử mua & nạp |
+| **Ảnh & Hiển thị** | Upload **logo màn hình chờ** + **ảnh từng danh mục** (ảnh nén sẵn, lưu DB, mọi khách đều thấy) |
+| **Công cụ** | Gửi thông báo toàn bộ khách · tạo mã giảm giá · bật/tắt bảo trì |
 
-1. Kiểm tra `https://domain-cua-ban/health` trả về `ok: true`.
-2. Gửi `/start`, mở Mini App từ nút Web App của bot.
-3. Kiểm tra số dư, danh mục, lịch sử.
-4. Đăng nhập bằng một Telegram ID có trong `ADMIN_IDS`, mở tab Cá nhân và thử thống kê.
-5. Thử nạp tiền bằng số nhỏ; chỉ admin duyệt sau khi xác nhận tiền thực nhận.
+---
 
-Chỉ chạy **một bản polling** cho mỗi bot token. Nếu dùng VPS, mở cổng `PORT` và cấu hình reverse proxy/domain HTTPS để Telegram Mini App truy cập được.
+## 5. Ẩn những tab backend cũ không có API
 
-## SePay Webhook (Railway)
+Các mục này không có endpoint trong `bot.py` nên đã ẩn cho gọn (không báo lỗi):
+`Top Nạp`, `Feedback`, `Nạp thẻ`, `Reset Key`, khu `Get Key`, `API Seller`.
 
-Set `SEPAY_WEBHOOK_API_KEY` to a long random secret and `SEPAY_AUTO_APPROVE_DELAY=6` in Railway Variables. Configure SePay to POST incoming transfers as JSON to `/webhook/sepay` on the public Railway domain, with API Key authorization using the same secret. The endpoint expects SePay's `Authorization: Apikey <secret>` header and matches the generated `SEVQR<telegram_user_id>NAP<deposit_id>` memo and exact incoming amount. It credits once per SePay transaction ID. Test with a small real transfer before relying on automatic approval.
+Muốn bật lại thì sửa `SY_FEATURES` ở đầu khối adapter trong `index.html`
+(và phải bổ sung API tương ứng ở backend).
+
+---
+
+## 6. Đổi tên shop
+
+Mở `index.html`, tìm dòng:
+
+```js
+const SY_SHOP_NAME = 'JINNY SHOP';
+const SY_TAGLINE   = 'Key bản quyền • Acc VIP • Giao tự động 24/7';
+```
+
+Sửa 2 dòng đó là đổi tên hiển thị (màn hình chờ + header + tiêu đề trình duyệt).
+
+---
+
+## 7. Kiểm tra nhanh sau khi deploy
+
+1. Mở Mini App từ bot → màn hình chờ hiện logo (nếu đã upload) → vào trang chủ thấy danh mục + giá.
+2. Mua thử 1 key → số dư trừ đúng, key hiện ngay + bot nhắn Telegram.
+3. Vào Nạp tiền → nhập 20.000 → QR hiện số tiền + nội dung `NAP<ID>` → bấm nút kiểm tra → Admin nhận tin nhắn duyệt.
+4. Vào Cá Nhân → mở bảng quản trị → thêm key / sửa giá thử → quay ra trang chủ thấy đổi ngay.
