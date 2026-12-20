@@ -222,6 +222,7 @@ def init_db():
             id SERIAL PRIMARY KEY, category_id BIGINT REFERENCES categories(id) ON DELETE CASCADE,
             name TEXT NOT NULL, created_by BIGINT, created_at TEXT NOT NULL)''',
         "ALTER TABLE products ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE products ADD COLUMN IF NOT EXISTS icon TEXT",
         '''DO $$ BEGIN
             IF to_regclass('public.product_options') IS NULL THEN
                 EXECUTE format(
@@ -1841,16 +1842,18 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await msg.reply_text(f'❌ Không thể đổi thời hạn: {str(exc)[:180]}')
         return
     if flow == 'edit_option_price' and is_admin(update):
-        if not text.isdigit() or int(text) < 0:
+        _digits = ''.join(ch for ch in text if ch.isdigit())
+        if not _digits:
             await msg.reply_text('Giá phải là số nguyên không âm. Nhập lại giá thường VNĐ:'); return
         oid = context.user_data.get('edit_option_id')
-        with db() as con: con.execute('UPDATE product_options SET price=? WHERE id=?', (int(text), oid))
+        with db() as con: con.execute('UPDATE product_options SET price=? WHERE id=?', (int(_digits), oid))
         context.user_data.clear(); await msg.reply_text('✅ Đã cập nhật giá thường thành công.', reply_markup=ADMIN_KB); return
     if flow == 'edit_sell_price_val' and is_admin(update):
-        if not text.isdigit() or int(text) < 0:
+        _digits = ''.join(ch for ch in text if ch.isdigit())
+        if not _digits:
             await msg.reply_text('Giá Sell phải là số nguyên không âm. Nhập lại:'); return
         oid = context.user_data.get('edit_option_id')
-        with db() as con: con.execute('UPDATE product_options SET sell_price=? WHERE id=?', (int(text), oid))
+        with db() as con: con.execute('UPDATE product_options SET sell_price=? WHERE id=?', (int(_digits), oid))
         context.user_data.clear(); await msg.reply_text('✅ Đã cập nhật mức giá Sell thành công.', reply_markup=ADMIN_KB); return
     if flow == 'add_category_name' and is_admin(update):
         with db() as con: con.execute('INSERT INTO categories(name,created_by,created_at) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING', (text, user.id, now()))
@@ -2043,6 +2046,45 @@ async def health():
     return {'ok': True, 'service': 'jinny-cheat'}
 
 
+_BOT_AVATAR_CACHE = {'url': '', 'ts': 0.0}
+
+
+def _get_bot_avatar_url():
+    cached = _BOT_AVATAR_CACHE
+    if cached['url'] and time.time() - cached['ts'] < 3600:
+        return cached['url']
+    try:
+        with db() as con:
+            row = con.execute("SELECT setting_value FROM bot_settings WHERE setting_key='bot_avatar_url'").fetchone()
+        if row and row['setting_value']:
+            cached.update(url=row['setting_value'], ts=time.time())
+            return row['setting_value']
+    except Exception:
+        pass
+    url = ''
+    try:
+        me = _telegram_http('getMe', {})
+        username = str((me or {}).get('username') or '').strip().lstrip('@')
+        if username:
+            req = urllib.request.Request('https://t.me/' + username, headers={'User-Agent': 'Mozilla/5.0'})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                page = resp.read().decode('utf-8', errors='replace')
+            m = re.search(r'property="og:image"\s+content="([^"]+)"', page)
+            if m:
+                url = m.group(1)
+    except Exception:
+        log.exception('Could not resolve bot avatar')
+    if url:
+        try:
+            with db() as con:
+                con.execute('''INSERT INTO bot_settings(setting_key,setting_value,updated_at) VALUES('bot_avatar_url',?,?)
+                    ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=EXCLUDED.updated_at''', (url, now()))
+        except Exception:
+            pass
+    cached.update(url=url, ts=time.time())
+    return url
+
+
 @web_app.get('/api/me')
 def api_me(request: Request):
     user = _mini_user(request)
@@ -2056,6 +2098,8 @@ def api_me(request: Request):
     return {'user_id': user['id'], 'balance': int(u['balance']), 'is_admin': user['id'] in ADMIN_IDS,
             'is_locked': bool(u['is_locked']), 'is_seller': bool(u['is_seller']),
             'ff_app_icon': icon_row['setting_value'] if icon_row else '',
+            'bot_avatar': _get_bot_avatar_url(),
+            'bank': {'bank': QR_BANK, 'acc': QR_ACCOUNT, 'holder': QR_HOLDER},
             'total_deposit': int(total_deposit), 'total_spent': int(total_spent),
             'deposits': deposits, 'purchases': purchases}
 
@@ -2072,7 +2116,7 @@ def _build_shopyuri_catalog_for_user(user_id):
         seller = con.execute('SELECT is_seller FROM users WHERE user_id=?', (user_id,)).fetchone()
         is_seller = bool(seller and seller['is_seller'])
         for cat in cats:
-            products = con.execute('''SELECT DISTINCT p.id,p.name FROM products p
+            products = con.execute('''SELECT DISTINCT p.id,p.name,p.icon FROM products p
                 JOIN product_options po ON po.product_id::text=p.id::text
                 WHERE p.category_id::text=?::text AND p.is_active=TRUE ORDER BY p.id''', (cat['id'],)).fetchall()
             prod_out=[]
@@ -2084,7 +2128,7 @@ def _build_shopyuri_catalog_for_user(user_id):
                     FROM product_options po
                     WHERE po.product_id::text=?::text
                     ORDER BY po.id''',(str(product['id']),)).fetchall()
-                prod_out.append({'id':product['id'],'name':product['name'],'options':[{
+                prod_out.append({'id':product['id'],'name':product['name'],'icon':product.get('icon') or '','options':[{
                     'id':o['id'],'duration':o['duration'],'duration_label':o['duration_label'],
                     'price':int(o['sell_price'] if (is_seller and o['sell_price'] and o['sell_price'] > 0) else o['price']),
                     'stock':(int(o['shopyuri_stock']) if o['shopyuri_stock'] is not None else 0)
@@ -2393,7 +2437,7 @@ async def api_admin_overview(request: Request):
     _mini_user(request,True)
     with db() as con:
         cats=con.execute('SELECT id,name FROM categories ORDER BY id').fetchall()
-        products=con.execute('SELECT p.id,p.name,p.category_id,p.is_active,c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id ORDER BY p.id').fetchall()
+        products=con.execute('SELECT p.id,p.name,p.category_id,p.is_active,p.icon,c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id ORDER BY p.id').fetchall()
         options=con.execute('SELECT po.id,po.product_id,po.duration_label,po.price,po.sell_price,po.shopyuri_product_id,p.name AS product_name FROM product_options po JOIN products p ON p.id=po.product_id ORDER BY po.id').fetchall()
         users=con.execute('SELECT COUNT(*) AS n FROM users').fetchone()['n']
         revenue=con.execute("SELECT COALESCE(SUM(amount),0) AS n FROM deposits WHERE status='approved'").fetchone()['n']
@@ -2674,6 +2718,14 @@ async def api_admin_action(request: Request):
                     ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value,updated_at=EXCLUDED.updated_at''',
                     (image_data,stamp))
                 return {'success':True,'message':'Đã lưu ảnh Free Fire. Ảnh sẽ hiển thị cho tất cả người dùng.'}
+            if action=='set_product_icon':
+                product_id=int(data.get('product_id') or 0)
+                image_data=str(data.get('image_data') or '')
+                if not image_data.startswith('data:image/') or len(image_data)>2_500_000:
+                    raise HTTPException(status_code=400,detail='Ảnh không hợp lệ hoặc vượt quá dung lượng cho phép.')
+                cur=con.execute('UPDATE products SET icon=? WHERE id=?',(image_data,product_id))
+                if not cur.rowcount: raise HTTPException(status_code=404,detail='Không tìm thấy sản phẩm cần cập nhật ảnh.')
+                return {'success':True,'message':'Đã lưu ảnh sản phẩm. Ảnh sẽ hiển thị cho tất cả người dùng.'}
             if action=='set_category_icon':
                 category_id=int(data.get('category_id') or 0)
                 category_name=str(data.get('category_name') or '').strip()
@@ -2755,7 +2807,11 @@ async def api_admin_action(request: Request):
                 if not sid.isdigit(): raise HTTPException(status_code=400,detail='Shopyuri product ID phải là số.')
                 con.execute('UPDATE product_options SET shopyuri_product_id=? WHERE id=?',(sid,oid)); return {'success':True,'message':'Đã gán ID Shopyuri.'}
             if action in ('edit_price','edit_sell_price'):
-                oid=int(data.get('option_id')); price=int(data.get('price'))
+                oid=int(data.get('option_id'))
+                raw_price=str(data.get('price') if data.get('price') is not None else '')
+                raw_digits=''.join(ch for ch in raw_price if ch.isdigit())
+                if not raw_digits: raise HTTPException(status_code=400,detail='Giá không hợp lệ. Nhập số VNĐ, ví dụ 50000.')
+                price=int(raw_digits)
                 if price<0: raise HTTPException(status_code=400,detail='Giá không được âm.')
                 col='price' if action=='edit_price' else 'sell_price'; con.execute(f'UPDATE product_options SET {col}=? WHERE id=?',(price,oid)); return {'success':True,'message':'Đã cập nhật giá.'}
             if action=='add_duration':

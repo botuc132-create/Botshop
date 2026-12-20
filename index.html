@@ -15956,7 +15956,7 @@ body.gk-light-mode .inv-pkg-badge {
         <button type="button" onclick="checkMaintStatusManual(this)" style="width:100%;padding:13px;border-radius:13px;border:none;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#fff;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 8px 20px rgba(245,158,11,0.32);">
           Kiểm Tra Lại Trạng Thái
         </button>
-        <a id="maintOverlaySupportLink" href="https://t.me/TlPhw208bot" target="_blank" style="display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:12px;border-radius:13px;border:1px solid rgba(56,189,248,0.35);background:rgba(14,165,233,0.12);color:#38bdf8;font-size:12.5px;font-weight:800;text-decoration:none;box-sizing:border-box;">
+        <a id="maintOverlaySupportLink" href="https://t.me/huybuwin" target="_blank" style="display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding:12px;border-radius:13px;border:1px solid rgba(56,189,248,0.35);background:rgba(14,165,233,0.12);color:#38bdf8;font-size:12.5px;font-weight:800;text-decoration:none;box-sizing:border-box;">
           <span>Liên Hệ Hỗ Trợ Admin</span>
         </a>
       </div>
@@ -16282,8 +16282,8 @@ body.gk-light-mode .inv-pkg-badge {
       <div class="vip-card mb-16 fintech-deposit-card">
         <div class="fintech-dep-head">
           <div class="fintech-dep-title-wrap">
-            <span class="fintech-dep-kicker">QR BANK CỐ ĐỊNH TRỌN ĐỜI</span>
-            <h3 class="fintech-dep-title">Quét QR nạp tự động 24/7</h3>
+            <span class="fintech-dep-kicker">NẠP TIỀN QUA NGÂN HÀNG</span>
+            <h3 class="fintech-dep-title">Quét QR để nạp tiền</h3>
           </div>
           <span class="fintech-fee-tag" id="fixedQrLiveBadge">● Auto 3–12s</span>
         </div>
@@ -16296,7 +16296,7 @@ body.gk-light-mode .inv-pkg-badge {
             <img id="fixedQrImg" src="" alt="VietQR Cố Định" style="width:196px;height:196px;object-fit:contain;display:block;border-radius:6px;background:#fff;">
           </div>
           <div style="font-size:11.5px;color:#7dd3fc;font-weight:700;margin-top:9px;">
-            Quét bằng mọi App Ngân Hàng / MoMo — Không hết hạn
+            Quét bằng mọi App Ngân Hàng / MoMo
           </div>
           <div id="fixedQrAmtTag" style="font-size:11px;color:#94a3b8;margin-top:2px;">
             Mệnh giá: <b style="color:#f8fafc;">Linh hoạt (Tự nhập số tiền &gt; 0đ)</b>
@@ -16323,8 +16323,8 @@ body.gk-light-mode .inv-pkg-badge {
           <div style="height:1px;background:rgba(148,163,184,0.14);"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-              <div style="color:#fbbf24;font-weight:800;font-size:12px;">Nội dung CK (Cố định)</div>
-              <div style="font-size:10.5px;color:var(--t-3);">Ghi đúng mã để auto cộng ví</div>
+              <div style="color:#fbbf24;font-weight:800;font-size:12px;">Nội dung CK (bắt buộc)</div>
+              <div style="font-size:10.5px;color:var(--t-3);">Ghi đúng mã để ví tự cộng tiền</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <code id="fixedBankMemo" style="font-weight:900;font-size:14px;color:#fbbf24;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.38);padding:4px 9px;border-radius:8px;letter-spacing:0.3px;">YURI</code>
@@ -16334,15 +16334,15 @@ body.gk-light-mode .inv-pkg-badge {
         </div>
 
         <!-- Tùy chọn điền sẵn số tiền vào QR (không bắt buộc) -->
-        <div class="fintech-quick-lbl">Điền sẵn số tiền vào mã QR (tùy chọn)</div>
+        <div class="fintech-quick-lbl">Nhập số tiền cần nạp</div>
         <div class="dep-input-wrap fintech-cash-box" style="margin-bottom:10px;">
           <span class="dep-input-ico"><i data-lucide="banknote" style="color:#38bdf8"></i></span>
           <input class="dep-input dep-input-vip" type="number" id="customAmount" value=""
-            placeholder="Để trống = Tự nhập trên App Bank (>0đ)" min="0" oninput="onFixedAmountInput()">
+            placeholder="Nhập số tiền cần nạp (VD: 50000)" min="0" oninput="onFixedAmountInput()">
           <span class="dep-input-suffix">VNĐ</span>
         </div>
         <div class="dep-grid" id="depAmountGrid">
-          <button type="button" class="dep-btn sel" data-amt="0" onclick="selAmount(this, 0)"><div class="dep-btn-val">Tự nhập</div></button>
+          
           <button type="button" class="dep-btn" data-amt="10000" onclick="selAmount(this, 10000)"><div class="dep-btn-val">10.000đ</div></button>
           <button type="button" class="dep-btn" data-amt="20000" onclick="selAmount(this, 20000)"><div class="dep-btn-val">20.000đ</div></button>
           <button type="button" class="dep-btn" data-amt="50000" onclick="selAmount(this, 50000)"><div class="dep-btn-val">50.000đ</div></button>
@@ -16358,7 +16358,7 @@ body.gk-light-mode .inv-pkg-badge {
         </button>
         <div class="dep-guarantee-note">
           <i data-lucide="shield-check" style="width:16px;height:16px;color:#34d399;flex-shrink:0"></i>
-          <span>Chuyển khoản đúng nội dung <b id="fixedNoteMemoInline">YURI</b> với mọi số tiền (&gt;0đ) — Tiền tự cộng sau 3–12 giây.</span>
+          <span>Chuyển khoản đúng <b>số tiền</b> và <b>nội dung</b> <b id="fixedNoteMemoInline">—</b> — hệ thống tự cộng ví sau vài giây.</span>
         </div>
         <div class="dep-guarantee-note" style="margin-top:8px;background:rgba(56,189,248,0.08);border-color:rgba(56,189,248,0.28);">
           <i data-lucide="info" style="width:16px;height:16px;color:#38bdf8;flex-shrink:0"></i>
@@ -16492,6 +16492,19 @@ body.gk-light-mode .inv-pkg-badge {
 
   <!-- ==================== PAGE 4: FEEDBACK GỬI VỀ ADMIN ==================== -->
   <div class="page" id="page-feedback">
+    <div class="vip-card mb-16" id="fbSupportCard">
+      <div class="vip-card-title">
+        <span class="ico" style="background:rgba(14,165,233,.18);color:#38bdf8"><i data-lucide="headset"></i></span>
+        <span>HỖ TRỢ TRỰC TIẾP • 24/7</span>
+      </div>
+      <div style="font-size:12.5px;color:var(--t-3);line-height:1.6;margin-bottom:12px">
+        Cần hỗ trợ, bảo hành, báo lỗi hay kiểm tra nạp tiền — nhắn trực tiếp Admin qua Telegram <b style="color:#38bdf8">@huybuwin</b>.
+      </div>
+      <a href="https://t.me/huybuwin" target="_blank" rel="noopener" class="btn-vip-primary" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;text-decoration:none;box-sizing:border-box">
+        <i data-lucide="send" style="width:17px;height:17px"></i>
+        <span>NHẮN @huybuwin</span>
+      </a>
+    </div>
     <div class="vip-card mb-16 rk-compact-card">
       <div class="rk-head-row">
         <div class="rk-head-left">
@@ -16952,7 +16965,7 @@ body.gk-light-mode .inv-pkg-badge {
             <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2RkM2ZjIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEyIDNsMi42IDUuNiA2LjEuOC00LjUgNC4yIDEuMiA2LTUuNC0zLTUuNCAzIDEuMi02TDMuMyA5LjRsNi4xLS44eiIvPjwvc3ZnPg==" alt="" style="width:22px;height:22px;object-fit:contain">
             <div>
               <div class="drawer-support-title">Hỗ Trợ Khách Hàng 24/7</div>
-              <div class="drawer-support-sub" id="drawerSupportSub">Bot: @TlPhw208bot</div>
+              <div class="drawer-support-sub" id="drawerSupportSub">Hỗ trợ: @huybuwin</div>
             </div>
           </div>
         </div>
@@ -16967,18 +16980,18 @@ body.gk-light-mode .inv-pkg-badge {
         <span class="fab-sup-head-dot"></span>
         <span>TRUNG TÂM HỖ TRỢ 24/7</span>
       </div>
-      <a href="https://t.me/TlPhw208bot" target="_blank" id="fabChatDirectLink" class="fab-sup-item" onclick="toggleFabSupportMenu(false)">
+      <a href="https://t.me/huybuwin" target="_blank" id="fabChatDirectLink" class="fab-sup-item" onclick="toggleFabSupportMenu(false)">
         <span class="fab-sup-ico">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
         </span>
-        <span>Chat Telegram Admin</span>
+        <span>Chat @huybuwin</span>
       </a>
-      <button type="button" class="fab-sup-item" onclick="toggleFabSupportMenu(false); switchPage('feedback');">
+      <a href="https://t.me/huybuwin" target="_blank" rel="noopener" class="fab-sup-item" onclick="toggleFabSupportMenu(false)">
         <span class="fab-sup-ico pink">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         </span>
-        <span>Gửi Phiếu Hỗ Trợ / Báo Lỗi</span>
-      </button>
+        <span>Chat @huybuwin (24/7)</span>
+      </a>
     </div>
     <div class="fab-stack-item" id="fabResetItem" style="display:none;">
       <button type="button" class="fab-reset-btn" id="fabResetBtn" onclick="toggleFabSupportMenu(false); switchPage('reset');" aria-label="Reset Key HWID">
@@ -17035,10 +17048,10 @@ body.gk-light-mode .inv-pkg-badge {
         <i data-lucide="external-link" style="width:15px;height:15px"></i>
         <span>Link Tải / Công Cụ</span>
       </button>
-      <button type="button" class="pkg-tool-btn guide" onclick="closePkgFloatSheet(); switchPage('feedback');" style="flex:1">
+      <a class="pkg-tool-btn guide" href="https://t.me/huybuwin" target="_blank" rel="noopener" onclick="closePkgFloatSheet();" style="flex:1;text-decoration:none">
         <i data-lucide="message-square-more" style="width:15px;height:15px"></i>
-        <span>Hỗ Trợ / Bảo Hành 24/7</span>
-      </button>
+        <span>Hỗ Trợ @huybuwin</span>
+      </a>
     </div>
     <div class="pkg-sheet-body" id="pkgSheetScrollBody">
       <div class="pkg-sheet-sec-label">
@@ -17469,6 +17482,13 @@ buyKey(1);</code></pre>
       return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
     }
 
+    function imgVer(raw) {
+      const u = String(raw ?? '').trim();
+      if (!u) return '';
+      if (u.indexOf('data:') === 0) return u;
+      return u.indexOf('?') >= 0 ? u : u + '?v=2';
+    }
+
     function _handleMiniAvaError(imgEl) {
       if (!imgEl) return;
       const parent = imgEl.parentElement;
@@ -17715,7 +17735,7 @@ buyKey(1);</code></pre>
     }
 
     async function bootApp(silent = false) {
-      const LOAD_DURATION_MS = 5000;
+      const LOAD_DURATION_MS = 900;
       const bootStartMs = Number(window.__SY_BOOT_START) || performance.now();
       let apiDone = false;
       let rafId = null;
@@ -17740,10 +17760,8 @@ buyKey(1);</code></pre>
           const eased = 1 - Math.pow(1 - rawRatio, 1.35);
           let exactPct;
           if (!apiDone) {
-            const slowCreep = elapsed > LOAD_DURATION_MS ? Math.min(2.5, (elapsed - LOAD_DURATION_MS) / 800) : 0;
-            exactPct = Math.min(97, Math.max(curPct, 1 + eased * 95 + slowCreep));
-          } else if (elapsed < LOAD_DURATION_MS) {
-            exactPct = Math.min(99.5, Math.max(curPct, 1 + eased * 99));
+            const slowCreep = elapsed > LOAD_DURATION_MS ? Math.min(6, (elapsed - LOAD_DURATION_MS) / 900) : 0;
+            exactPct = Math.min(92, Math.max(curPct, 1 + eased * 88 + slowCreep));
           } else {
             exactPct = 100;
           }
@@ -17977,7 +17995,7 @@ buyKey(1);</code></pre>
           const avaEl = document.getElementById('pkgSheetAva');
           if (avaEl) {
             const rawCatImg = String(updatedCat.image_url || '').trim();
-            const catImg = rawCatImg ? (rawCatImg.includes('?') ? rawCatImg : `${rawCatImg}?v=2`) : '';
+            const catImg = imgVer(rawCatImg);
             if (catImg) {
               avaEl.style.display = 'flex';
               const curImg = avaEl.querySelector('img');
@@ -18022,7 +18040,7 @@ buyKey(1);</code></pre>
       const banner = document.getElementById('iosFloatingBanner');
       if (!banner) return;
       const s = STATE.settings || {};
-      const cleanTitle = String(notif.title || s.shop_name || 'Yuri - Store Shop').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, '').trim();
+      const cleanTitle = String(notif.title || s.shop_name || 'JINNY SHOP').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, '').trim();
       const cleanBody = String(notif.body || '').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, '').trim();
       document.getElementById('iosFbTitle').textContent = cleanTitle || 'Thông báo mới';
       document.getElementById('iosFbBadge').textContent = 'vừa xong';
@@ -18087,7 +18105,7 @@ buyKey(1);</code></pre>
       const banner = document.getElementById('iosFloatingBanner');
       if (!banner) return;
 
-      document.getElementById('iosFbTitle').textContent = s.floating_notify_title || s.shop_name || 'Yuri - Store Shop';
+      document.getElementById('iosFbTitle').textContent = s.floating_notify_title || s.shop_name || 'JINNY SHOP';
       document.getElementById('iosFbBadge').textContent = s.floating_notify_badge || 'bây giờ';
       document.getElementById('iosFbText').textContent = txt;
 
@@ -18471,7 +18489,7 @@ buyKey(1);</code></pre>
 
       // STRICT RULE: ZERO DEFAULT ICONS! Only render custom image / Telegram Premium Emoji icon if set
       const rawCatImg = String(cat.image_url || '').trim();
-      const customImgUrl = rawCatImg ? (rawCatImg.includes('?') ? rawCatImg : `${rawCatImg}?v=2`) : '';
+      const customImgUrl = imgVer(rawCatImg);
       const thumbHtml = customImgUrl
         ? `<div class="sf-card-thumb" style="padding:0;overflow:hidden;background:transparent;"><img src="${escHtml(customImgUrl)}" alt="${escHtml(cat.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" onerror="this.parentElement.style.display='none'"></div>`
         : '';
@@ -18563,7 +18581,7 @@ buyKey(1);</code></pre>
       const avaEl = document.getElementById('pkgSheetAva');
       if (avaEl) {
         const rawCatImg = String(cat.image_url || '').trim();
-        const catImg = rawCatImg ? (rawCatImg.includes('?') ? rawCatImg : `${rawCatImg}?v=2`) : '';
+        const catImg = imgVer(rawCatImg);
         if (catImg) {
           avaEl.style.display = 'flex';
           avaEl.innerHTML = `<img src="${escHtml(catImg)}" alt="${escHtml(cat.name)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;" onerror="this.parentElement.style.display='none'">`;
@@ -18617,7 +18635,7 @@ buyKey(1);</code></pre>
           : '';
 
         const rawPkgImg = String(p.image_url || (STATE.currentCategory && STATE.currentCategory.image_url) || '').trim();
-        const customPkgImg = rawPkgImg ? (rawPkgImg.includes('?') ? rawPkgImg : `${rawPkgImg}?v=2`) : '';
+        const customPkgImg = imgVer(rawPkgImg);
         const imgHtml = customPkgImg
           ? `<img src="${escHtml(customPkgImg)}" alt="" class="yuri-pkg-custom-img" onerror="this.style.display='none'">`
           : '';
@@ -18867,7 +18885,7 @@ buyKey(1);</code></pre>
         <div style="margin-bottom:12px;padding:12px;border-radius:14px;background:rgba(15,23,42,0.8);border:1px solid rgba(56,189,248,0.22);">
           <div style="font-size:11.5px;font-weight:800;color:#38bdf8;margin-bottom:8px;">BƯỚC 1: THAM GIA KÊNH TELEGRAM</div>
           ${tasks.map(t => `
-            <a href="${escHtml(t.url || 'https://t.me/TlPhw208bot')}" target="_blank" style="display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#f8fafc;text-decoration:none;font-size:12.5px;font-weight:700;margin-bottom:6px;">
+            <a href="${escHtml(t.url || 'https://t.me/huybuwin')}" target="_blank" style="display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#f8fafc;text-decoration:none;font-size:12.5px;font-weight:700;margin-bottom:6px;">
               <span>${escHtml(t.title || t.channel || 'Kênh Telegram Shop Yuri')}</span>
               <span style="color:#38bdf8;font-size:11px;">Mở kênh &rarr;</span>
             </a>
@@ -20624,12 +20642,7 @@ buyKey(1);</code></pre>
       if (!sec) return;
       const u = STATE.user;
       const roleLow = u ? String(u.role || 'user').toLowerCase() : 'user';
-      const isSellerOrAdmin = Boolean(
-        u && (
-          u.is_seller ||
-          ['seller', 'seller_vip', 'owner', 'dev', 'admin'].includes(roleLow)
-        )
-      );
+      const isSellerOrAdmin = Boolean(u && u.is_seller === true);
       if (!isSellerOrAdmin) {
         sec.classList.remove('show-seller-api');
         sec.style.setProperty('display', 'none', 'important');
@@ -21441,7 +21454,7 @@ buyKey(1);</code></pre>
             sold_count: 0,
             is_active: true,
             created_at: '',
-            image_url: '',
+            image_url: prod.icon || '',
             getkey_enabled: 0,
             tg_emoji_id: null,
             seller_price: money(opt.sell_price),
@@ -21527,8 +21540,8 @@ buyKey(1);</code></pre>
         shop_name: SY_SHOP_NAME,
         shop_tagline: SY_TAGLINE,
         announcement_banner: '',
-        support_contact: tgUser.username ? ('@' + tgUser.username) : 'Admin',
-        support_url: '',
+        support_contact: '@huybuwin',
+        support_url: 'https://t.me/huybuwin',
         bank_code: '',
         bank_name: '',
         bank_account_no: '',
@@ -21542,7 +21555,7 @@ buyKey(1);</code></pre>
         maintenance_title: 'HỆ THỐNG ĐANG BẢO TRÌ',
         maintenance_eta: '',
         maintenance_message: 'Shop đang nâng cấp hệ thống, vui lòng quay lại sau ít phút!',
-        sf_loading_avatar: me.ff_app_icon || '',
+        sf_loading_avatar: me.ff_app_icon || me.bot_avatar || '',
         sf_header_avatar_mode: 'user',
         sf_loading_title: SY_SHOP_NAME,
         sf_loading_sub: SY_TAGLINE,
@@ -21611,42 +21624,77 @@ buyKey(1);</code></pre>
     document.body.appendChild(el);
   }
 
-  async function loadBoot() {
+  let _catCache = { data: null, ts: 0 };
+  let _bankProbeStarted = false;
+
+  async function _getCatalog(force) {
+    if (!force && _catCache.data && Date.now() - _catCache.ts < 12000) return _catCache.data;
+    const data = await legacy('/api/catalog');
+    _catCache = { data: data, ts: Date.now() };
+    return data;
+  }
+
+  function _applyMeBank(me) {
+    if (me && me.bank && me.bank.acc) {
+      SY.bank = { name: me.bank.bank || me.bank.bank_name || '', acc: me.bank.acc, holder: me.bank.holder || '' };
+      try { localStorage.setItem(SY_BANK_CACHE_KEY, JSON.stringify(SY.bank)); } catch (e) {}
+    }
+  }
+
+  function _scheduleBankProbe() {
+    if (_bankProbeStarted || loadBankInfo()) return;
+    _bankProbeStarted = true;
+    setTimeout(async function () {
+      try {
+        const tmp = await createDeposit(2000);
+        await legacy('/api/deposits/' + tmp.id + '/cancel', 'POST', {});
+        SY.deposit = null;
+        if (typeof renderFixedQrCard === 'function') renderFixedQrCard();
+      } catch (e) { _bankProbeStarted = false; }
+    }, 350);
+  }
+
+  async function loadBoot(isSync) {
+    const mePromise = legacy('/api/me');
+    const catPromise = _getCatalog(!isSync).catch(function () {
+      if (_catCache.data) return _catCache.data;
+      return { categories: [] };
+    });
+    const actPromise = isSync ? Promise.resolve(null) : legacy('/api/deposits/active').catch(function () { return null; });
     let me;
     try {
-      me = await legacy('/api/me');
+      me = await mePromise;
     } catch (err) {
       const msg = String((err && err.message) || '');
       if (/bảo trì/i.test(msg)) showBlockScreen('SHOP ĐANG BẢO TRÌ', msg);
       else if (/khóa/i.test(msg)) showBlockScreen('TÀI KHOẢN ĐANG BỊ KHÓA', msg);
       throw err;
     }
-    const catalog = await legacy('/api/catalog');
-    let active = null;
-    try { active = await legacy('/api/deposits/active'); } catch (e) {}
-    if (active && active.active) {
-      SY.deposit = {
-        id: active.deposit_id,
-        amount: active.amount,
-        content: active.transfer_content,
-        qr_url: active.qr_url,
-        expires_in: active.expires_in,
-        status: active.status
-      };
-    } else if (!active || !active.active) {
-      SY.deposit = null;
-    }
-    // Lần đầu mở trên thiết bị: mượn 1 đơn tối thiểu để lấy đúng thông tin
-    // bank/STK từ server rồi hủy ngay -> QR cố định của khách hiện được luôn.
-    if (!loadBankInfo()) {
-      try {
-        const tmp = await createDeposit(2000);
-        await legacy('/api/deposits/' + tmp.id + '/cancel', 'POST', {});
+    const catalog = await catPromise;
+    const active = await actPromise;
+    _applyMeBank(me);
+    if (!isSync) {
+      if (active && active.active) {
+        SY.deposit = {
+          id: active.deposit_id,
+          amount: active.amount,
+          content: active.transfer_content,
+          qr_url: active.qr_url,
+          expires_in: active.expires_in,
+          status: active.status
+        };
+      } else {
         SY.deposit = null;
-      } catch (e) {}
+      }
+      if (!loadBankInfo()) _scheduleBankProbe();
     }
 
-    const payload = buildBoot(me, catalog, active);
+    const activeForPayload = active || (SY.deposit ? {
+      active: true, deposit_id: SY.deposit.id, amount: SY.deposit.amount,
+      transfer_content: SY.deposit.content, qr_url: SY.deposit.qr_url, status: SY.deposit.status
+    } : null);
+
+    const payload = buildBoot(me, catalog, activeForPayload);
     SY.lastBoot = payload;
     return payload;
   }
@@ -21659,7 +21707,7 @@ buyKey(1);</code></pre>
       return await loadBoot();
     }
     if (path === '/api/sync') {
-      const data = await loadBoot();
+      const data = await loadBoot(true);
       if (payload.client_hash && payload.client_hash === data.sync_hash) {
         return { ok: true, changed: false, sync_hash: data.sync_hash };
       }
@@ -21741,10 +21789,9 @@ buyKey(1);</code></pre>
     throw new Error('Chức năng này chưa được bật.');
   };
 
-  /* ─────────── nạp tiền: 1 MÃ QR CỐ ĐỊNH / USER (memo = NAP<ID>) ─────────── */
-  function fixedMemo() {
-    const uid = (STATE.user && (STATE.user.tg_id || STATE.user.id)) || 0;
-    return SY_FIXED_PREFIX + uid;
+  /* ─────────── nạp tiền: QR theo từng đơn (memo SEVQR<uid>NAP<id>) ─────────── */
+  function depositMemo() {
+    return (SY.deposit && SY.deposit.content) ? SY.deposit.content : '';
   }
 
   function loadBankInfo() {
@@ -21766,17 +21813,10 @@ buyKey(1);</code></pre>
   }
 
   function buildQr(amount) {
-    const base = SY.lastServerQr || (SY.deposit && SY.deposit.qr_url) || '';
-    if (!base) return '';
-    try {
-      const u = new URL(base, window.location.origin);
-      // giữ nguyên bank / acc / template của server, chỉ đổi nội dung CK + số tiền
-      u.searchParams.set('des', fixedMemo());
-      if (Number(amount) > 0) u.searchParams.set('amount', String(Math.floor(Number(amount))));
-      else u.searchParams.delete('amount');
-      u.searchParams.set('v', String((SY.deposit && SY.deposit.id) || Date.now()));
-      return u.toString();
-    } catch (e) { return base; }
+    if (SY.deposit && SY.deposit.qr_url && Number(amount) >= 2000 && Number(SY.deposit.amount) === Number(amount)) {
+      return SY.deposit.qr_url;
+    }
+    return '';
   }
 
   async function cancelPending() {
@@ -21793,8 +21833,7 @@ buyKey(1);</code></pre>
     SY.deposit = {
       id: res.deposit_id,
       amount: res.amount,
-      content: fixedMemo(),           // hiển thị đúng mã cố định của khách
-      server_content: res.transfer_content,
+      content: res.transfer_content,
       qr_url: res.qr_url,
       expires_in: res.expires_in,
       status: res.status || 'pending'
@@ -21816,7 +21855,7 @@ buyKey(1);</code></pre>
     }
     if (!isBackground) {
       const amount = Number((document.getElementById('customAmount') || {}).value || 0);
-      if (amount < 2000) return { ok: true, credited: false, message: 'Nhập số tiền cần nạp trước đã nhé!' };
+      if (amount < 2000) return { ok: true, credited: false, message: 'Nhập số tiền cần nạp (từ 2.000đ) để tạo mã QR trước đã nhé!' };
       if (!SY.deposit || Number(SY.deposit.amount) !== amount) await createDeposit(amount);
       if (SY.deposit && SY.deposit.id) {
         try { await legacy('/api/deposits/' + SY.deposit.id + '/submitted', 'POST', {}); } catch (e) {}
@@ -21834,7 +21873,7 @@ buyKey(1);</code></pre>
       bankName: b.name || '',
       accNo: b.acc || '',
       accName: b.holder || '',
-      fixedMemo: fixedMemo(),
+      fixedMemo: depositMemo(),
       bonusPct: 0
     };
   };
@@ -21843,7 +21882,11 @@ buyKey(1);</code></pre>
 
   renderFixedQrCard = function () {
     const inp = document.getElementById('customAmount');
-    const amount = inp ? Math.max(0, Math.floor(Number(inp.value || 0))) : 0;
+    let amount = inp ? Math.max(0, Math.floor(Number(inp.value || 0))) : 0;
+    if (amount < 2000 && SY.deposit && Number(SY.deposit.amount) >= 2000 && inp && !String(inp.value || '').trim()) {
+      amount = Number(SY.deposit.amount) || 0;
+      inp.value = String(amount);
+    }
 
     const elBank = document.getElementById('fixedBankName');
     const elOwner = document.getElementById('fixedBankOwner');
@@ -21858,13 +21901,14 @@ buyKey(1);</code></pre>
     if (elBank) elBank.textContent = info.bankName ? (info.bankName + (info.bankCode && info.bankCode !== info.bankName ? ' (' + info.bankCode + ')' : '')) : 'Đang tải...';
     if (elOwner) elOwner.textContent = info.accName || '—';
     if (elAcc) elAcc.textContent = info.accNo || '—';
-    if (elMemo) elMemo.textContent = info.fixedMemo;
-    if (elInline) elInline.textContent = info.fixedMemo;
-    if (elZalo) elZalo.textContent = info.fixedMemo;
+    const memo = depositMemo();
+    if (elMemo) elMemo.textContent = memo || '—';
+    if (elInline) elInline.textContent = memo || '—';
+    if (elZalo) elZalo.textContent = memo || '—';
     if (elAmtTag) {
-      elAmtTag.innerHTML = amount > 0
-        ? 'Số tiền QR: <b style="color:#38bdf8;">' + amount.toLocaleString('vi-VN') + 'đ</b> (CK số khác vẫn cộng đúng)'
-        : 'Mệnh giá: <b style="color:#f8fafc;">Linh hoạt (Tự nhập số tiền)</b>';
+      elAmtTag.innerHTML = amount >= 2000
+        ? 'Số tiền QR: <b style="color:#38bdf8;">' + amount.toLocaleString('vi-VN') + 'đ</b> — chuyển đúng số tiền &amp; nội dung'
+        : 'Nhập số tiền cần nạp (từ 2.000đ) để tạo mã QR';
     }
 
     const qr = buildQr(amount);
@@ -21892,7 +21936,7 @@ buyKey(1);</code></pre>
       } finally {
         SY.creating = false;
       }
-    }, 800);
+    }, 600);
   };
 
   pollFixedDepositNow = async function (isBackground) {
@@ -22054,6 +22098,10 @@ buyKey(1);</code></pre>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
   function q(s) { return String(s === undefined || s === null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+  function parsePriceInput(v) {
+    const digits = String(v === undefined || v === null ? '' : v).replace(/[^0-9]/g, '');
+    return digits === '' ? NaN : Number(digits);
+  }
 
   async function admFetch(path, method, body) {
     const headers = { 'Content-Type': 'application/json' };
@@ -22207,7 +22255,10 @@ buyKey(1);</code></pre>
         const opts = options.filter(o => Number(o.product_id) === Number(prod.id));
         html += `
           <div class="adm-prod">
-            <div class="adm-prod-name">${esc(prod.name)} ${prod.is_active ? '' : '<span style="color:#fca5a5">(đang dừng bán)</span>'}</div>
+            <div class="adm-prod-name" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <span>${esc(prod.name)} ${prod.is_active ? '' : '<span style="color:#fca5a5">(đang dừng bán)</span>'}</span>
+              <button type="button" class="adm-mini" onclick="admPickProductIcon(${prod.id})">Ảnh</button>
+            </div>
             ${opts.map(o => `
               <div class="adm-opt">
                 <div class="adm-opt-info">
@@ -22282,15 +22333,19 @@ buyKey(1);</code></pre>
   };
 
   window.admEditPrice = async function (id, price) {
-    const r = await admForm('Sửa giá bán', [{ key: 'price', label: 'Giá người dùng thường (đ)', type: 'number', value: price }]);
+    const r = await admForm('Sửa giá bán', [{ key: 'price', label: 'Giá người dùng thường (đ)', type: 'text', value: price, placeholder: '50000' }]);
     if (!r) return;
-    try { admFlash((await admApi('edit_price', { option_id: id, price: Number(r.price) })).message); admLoadOverview(); } catch (e) { admFlash(e.message, true); }
+    const p = parsePriceInput(r.price);
+    if (!isFinite(p)) { admFlash('Giá không hợp lệ — nhập số VNĐ, ví dụ 50000', true); return; }
+    try { admFlash((await admApi('edit_price', { option_id: id, price: p })).message + ' (' + p.toLocaleString('vi-VN') + 'đ)'); admLoadOverview(); } catch (e) { admFlash(e.message, true); }
   };
 
   window.admEditSellPrice = async function (id, price) {
-    const r = await admForm('Sửa giá Sell', [{ key: 'price', label: 'Giá sell (đ)', type: 'number', value: price }]);
+    const r = await admForm('Sửa giá Sell', [{ key: 'price', label: 'Giá sell (đ)', type: 'text', value: price, placeholder: '45000' }]);
     if (!r) return;
-    try { admFlash((await admApi('edit_sell_price', { option_id: id, price: Number(r.price) })).message); admLoadOverview(); } catch (e) { admFlash(e.message, true); }
+    const p = parsePriceInput(r.price);
+    if (!isFinite(p)) { admFlash('Giá không hợp lệ — nhập số VNĐ, ví dụ 45000', true); return; }
+    try { admFlash((await admApi('edit_sell_price', { option_id: id, price: p })).message + ' (' + p.toLocaleString('vi-VN') + 'đ)'); admLoadOverview(); } catch (e) { admFlash(e.message, true); }
   };
 
   window.admToggleProduct = async function (id) {
@@ -22482,6 +22537,18 @@ buyKey(1);</code></pre>
               <button type="button" class="adm-mini" onclick="admPickCategoryIcon(${c.id}, '${q(c.name)}')">Tải ảnh</button>
             </div>
           </div>`).join('') : '<div class="adm-empty">Chưa có danh mục.</div>'}
+      </div>
+      <div class="adm-card">
+        <div class="adm-card-title"><i data-lucide="image-plus" style="width:15px;height:15px"></i> ẢNH SẢN PHẨM</div>
+        <div class="adm-note" style="margin-bottom:8px">Ảnh riêng của từng sản phẩm — hiện trên thẻ sản phẩm giống Shop Yuri. Không có ảnh riêng thì tự lấy ảnh danh mục.</div>
+        ${(d.products || []).length ? (d.products || []).map(pr => `
+          <div class="adm-opt">
+            <div class="adm-opt-info"><span class="adm-opt-name">${esc(pr.name)}</span>
+              <span class="adm-opt-meta">${pr.icon ? 'đã có ảnh' : 'chưa có ảnh'}</span></div>
+            <div class="adm-opt-actions">
+              <button type="button" class="adm-mini" onclick="admPickProductIcon(${pr.id})">Tải ảnh</button>
+            </div>
+          </div>`).join('') : '<div class="adm-empty">Chưa có sản phẩm.</div>'}
       </div>`;
   }
 
@@ -22517,6 +22584,8 @@ buyKey(1);</code></pre>
           try {
             if (kind === 'logo') {
               admFlash((await admApi('set_ff_app_icon', { image_data: dataUrl })).message);
+            } else if (kind === 'product') {
+              admFlash((await admApi('set_product_icon', { product_id: Number(categoryId), image_data: dataUrl })).message);
             } else {
               admFlash((await admApi('set_category_icon', { category_id: Number(categoryId), image_data: dataUrl })).message);
             }
@@ -22533,6 +22602,7 @@ buyKey(1);</code></pre>
   };
 
   window.admPickCategoryIcon = function (catId, name) { admPickImage('category', catId); };
+  window.admPickProductIcon = function (prodId) { admPickImage('product', prodId); };
 
   /* ── công cụ ── */
   function renderTools() {
@@ -22602,6 +22672,8 @@ buyKey(1);</code></pre>
 <style id="sy-feature-css">
 /* Tab backend cũ không cung cấp dữ liệu -> ẩn cho gọn (bật lại: SY_FEATURES trong adapter) */
 #wmethod-card, #wpane-card, #tabBtnCard { display: none !important; }
+#page-wallet .vip-method-tabs, #fixedQrLiveBadge { display: none !important; }
+#page-feedback .rk-compact-card { display: none !important; }
 #bottomNav #nav-top, #bottomNav #nav-feedback, #bottomNav #nav-top.nav-item, #bottomNav #nav-feedback.nav-item,
 .drawer-nav-list #dnav-top, .drawer-nav-list #dnav-feedback,
 #sfMainTabs #sfTabOtherGames { display: none !important; }
