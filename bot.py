@@ -44,13 +44,20 @@ LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO').upper()
 # Fallback VietQR settings mirror env.example so deposits work even when
 # optional QR variables have not been added to Railway Variables.
 # Railway environment values always take precedence over these defaults.
-QR_BANK = os.getenv('QR_BANK', 'VietinBank').strip() or 'VietinBank'
-QR_ACCOUNT = os.getenv('QR_ACCOUNT', '106888702650').strip() or '106888702650'
+QR_BANK = os.getenv('QR_BANK', 'BIDV').strip() or 'BIDV'
+QR_ACCOUNT = os.getenv('QR_ACCOUNT', '8951190320').strip() or '8951190320'
 QR_HOLDER = os.getenv('QR_HOLDER', 'BACH CONG HIEU HUY').strip() or 'BACH CONG HIEU HUY'
 QR_TEMPLATE = os.getenv('QR_TEMPLATE', 'compact').strip()
 QR_SHOWINFO = os.getenv('QR_SHOWINFO', 'false').strip().lower()
-QR_MEMO_PREFIX = 'SEVQR'
+# Nội dung chuyển khoản mới: NAP<ID_NGUOIDUNG> (mỗi người dùng một mã riêng).
+QR_MEMO_PREFIX = os.getenv('QR_MEMO_PREFIX', 'NAP').strip().upper() or 'NAP'
 QR_MEMO_SUFFIX = os.getenv('QR_MEMO_SUFFIX', 'NAP').strip().upper() or 'NAP'
+# Legacy VietinBank values are mapped to the new BIDV account so old Railway
+# variables can not keep the shop on the previous bank.
+if QR_BANK.strip().lower() == 'vietinbank':
+    QR_BANK = 'BIDV'
+if QR_ACCOUNT == '106888702650':
+    QR_ACCOUNT = '8951190320'
 THUE_API_BANK_WEBHOOK_SECRET = os.getenv('THUE_API_BANK_WEBHOOK_SECRET', '').strip()
 BANK_AUTO_APPROVE_DELAY = max(0, min(60, int(os.getenv('BANK_AUTO_APPROVE_DELAY', '0') or '0')))
 MINI_APP_URL = os.getenv('MINI_APP_URL', '').strip()
@@ -183,6 +190,9 @@ def make_qr_url(amount, memo):
         'template': QR_TEMPLATE, 'showinfo': QR_SHOWINFO, 'holder': QR_HOLDER,
     }
     return 'https://vietqr.app/img?' + urlencode(params)
+def make_deposit_memo(user_id):
+    """Nội dung chuyển khoản: NAP<ID_NGUOIDUNG> — mỗi người dùng một mã riêng."""
+    return f'{QR_MEMO_PREFIX}{int(user_id)}'
 def is_admin(update): return bool(update.effective_user and update.effective_user.id in ADMIN_IDS)
 def clean_lines(raw):
     out, seen = [], set()
@@ -1753,7 +1763,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if elapsed < 30:
                         await msg.reply_text(f'⏳ Bạn cần chờ {max(1, int(30 - elapsed))} giây nữa mới tạo được đơn nạp mới.'); return
                 dep = con.execute("INSERT INTO deposits(user_id,amount,status,note,created_at) VALUES(?,?,'pending',NULL,?) RETURNING id", (uid, amount, now())).fetchone()
-                deposit_id = dep['id']; memo = f'{QR_MEMO_PREFIX}{uid}{QR_MEMO_SUFFIX}{deposit_id}'
+                deposit_id = dep['id']; memo = make_deposit_memo(uid)
                 con.execute('UPDATE deposits SET note=? WHERE id=?', (memo, deposit_id))
                 con.execute('UPDATE users SET last_deposit_request_at=? WHERE user_id=?', (datetime.now(timezone.utc), uid))
             context.user_data['flow'] = None
@@ -2435,11 +2445,15 @@ async def thueapibank_webhook(request: Request):
         if not txid or amount <= 0 or tx_type != 'IN' or not content:
             continue
 
-        match = re.search(r'SEVQR(\d+)NAP(\d+)', content)
-        if not match:
+        # Nội dung mới: NAP<ID_NGUOIDUNG> (mã riêng của từng người dùng).
+        # Vẫn đọc được mã cũ SEVQR<ID>NAP<deposit_id> cho các đơn đang chờ
+        # trước khi đổi sang BIDV.
+        legacy_match = re.search(r'SEVQR(\d+)NAP(\d+)', content)
+        new_match = None if legacy_match else re.search(r'(?<![A-Z0-9])NAP(\d+)(?![0-9])', content)
+        if not legacy_match and not new_match:
             results.append({'transactionID': txid, 'matched': False})
             continue
-        uid, did = int(match.group(1)), int(match.group(2))
+        uid = int(legacy_match.group(1)) if legacy_match else int(new_match.group(1))
 
         if BANK_AUTO_APPROVE_DELAY:
             await asyncio.sleep(BANK_AUTO_APPROVE_DELAY)
@@ -2447,24 +2461,49 @@ async def thueapibank_webhook(request: Request):
         approved = None
         with db() as con:
             con.execute('BEGIN')
-            dep = con.execute('SELECT * FROM deposits WHERE id=? AND user_id=? FOR UPDATE', (did, uid)).fetchone()
-            if not dep or int(dep['amount']) != amount or str(dep['note'] or '').upper() != match.group(0):
+            user_row = con.execute('SELECT user_id FROM users WHERE user_id=? FOR UPDATE', (uid,)).fetchone()
+            if not user_row:
                 con.commit()
                 results.append({'transactionID': txid, 'matched': False})
                 continue
-            if dep['status'] not in ('pending', 'submitted'):
-                con.commit()
-                results.append({'transactionID': txid, 'already_processed': True})
-                continue
 
+            if legacy_match:
+                legacy_did = int(legacy_match.group(2))
+                dep = con.execute('SELECT * FROM deposits WHERE id=? AND user_id=? FOR UPDATE', (legacy_did, uid)).fetchone()
+                if not dep or int(dep['amount']) != amount or str(dep['note'] or '').upper() != legacy_match.group(0):
+                    con.commit()
+                    results.append({'transactionID': txid, 'matched': False})
+                    continue
+                if dep['status'] not in ('pending', 'submitted'):
+                    con.commit()
+                    results.append({'transactionID': txid, 'already_processed': True})
+                    continue
+            else:
+                # Đối chiếu đúng người dùng theo NAP<ID> và số tiền thực nhận:
+                # ưu tiên đơn đang chờ khớp đúng số tiền, sau đó đơn mới nhất.
+                dep = con.execute(
+                    "SELECT * FROM deposits WHERE user_id=? AND status IN ('pending','submitted') "
+                    "ORDER BY CASE WHEN amount=? THEN 0 ELSE 1 END, id DESC LIMIT 1 FOR UPDATE",
+                    (uid, amount),
+                ).fetchone()
+
+            # Chống cộng tiền trùng: mỗi transactionID chỉ được xử lý một lần.
             claimed = con.execute(
                 "INSERT INTO bank_webhook_events(transaction_id,deposit_id,received_at,payload) VALUES(?,?,?,?::jsonb) ON CONFLICT DO NOTHING RETURNING transaction_id",
-                (txid, did, now(), json.dumps(payload, ensure_ascii=False)),
+                (txid, int(dep['id']) if dep else None, now(), json.dumps(payload, ensure_ascii=False)),
             ).fetchone()
             if not claimed:
                 con.rollback()
                 results.append({'transactionID': txid, 'duplicate': True})
                 continue
+
+            if dep is None:
+                # Giao dịch hợp lệ đúng NAP<ID> nhưng chưa có đơn chờ: ghi lịch sử nạp mới.
+                dep = con.execute(
+                    "INSERT INTO deposits(user_id,amount,status,note,created_at) VALUES(?,?,'pending',?,?) RETURNING *",
+                    (uid, amount, new_match.group(0), now()),
+                ).fetchone()
+            did = int(dep['id'])
 
             con.execute('UPDATE users SET balance=balance+? WHERE user_id=?', (amount, uid))
             balance = con.execute('SELECT balance,username,full_name FROM users WHERE user_id=?', (uid,)).fetchone()
@@ -2476,11 +2515,11 @@ async def thueapibank_webhook(request: Request):
                 "INSERT INTO balance_transactions(user_id,admin_id,action,amount,balance_after,note,created_at) VALUES(?,0,'deposit',?,?,?,?)",
                 (uid, amount, balance['balance'], f'Thuê API Bank tự duyệt #{did} · {txid}', now()),
             )
-            con.execute("UPDATE deposits SET status='approved',bank_transaction_id=? WHERE id=?", (txid, did))
+            con.execute("UPDATE deposits SET amount=?,status='approved',bank_transaction_id=? WHERE id=?", (amount, txid, did))
             approved = {
                 'uid': uid, 'amount': amount, 'balance': balance['balance'],
                 'username': balance['username'], 'full_name': balance['full_name'],
-                'note': dep['note'], 'deposit_id': did,
+                'note': dep['note'] or content, 'deposit_id': did,
             }
             con.commit()
 
@@ -2571,6 +2610,9 @@ async def api_create_deposit(request: Request):
         recent=con.execute("SELECT id,status,amount,note,created_at FROM deposits WHERE user_id=? AND status IN ('pending','submitted') ORDER BY id DESC LIMIT 1",(user['id'],)).fetchone()
         if recent and int(recent['amount']) == amount:
             did=int(recent['id']); memo=str(recent['note'] or '')
+            if memo != make_deposit_memo(user['id']):
+                memo=make_deposit_memo(user['id'])
+                con.execute('UPDATE deposits SET note=? WHERE id=?',(memo,did))
             remaining=300
             try:
                 created=recent['created_at']
@@ -2588,7 +2630,7 @@ async def api_create_deposit(request: Request):
             con.execute("UPDATE deposits SET status='expired' WHERE id=? AND status='pending'",(recent['id'],))
         row=con.execute("INSERT INTO deposits(user_id,amount,status,note,created_at) VALUES(?,?,'pending','',?) RETURNING id",(user['id'],amount,now())).fetchone()
         did=int(row['id'])
-        memo=f'{QR_MEMO_PREFIX}{user["id"]}{QR_MEMO_SUFFIX}{did}'
+        memo=make_deposit_memo(user['id'])
         con.execute('UPDATE deposits SET note=? WHERE id=?',(memo,did))
     return {'deposit_id':did,'amount':amount,'transfer_content':memo,
             'qr_url':make_qr_url(amount,memo) + '&v=' + str(did),

@@ -34,12 +34,12 @@ của bot → **sửa ở đâu cũng đồng bộ ngay**, không có dữ liệ
 
 ## 3. QR nạp tiền: mã riêng cho từng đơn
 
-- Nội dung chuyển khoản cố định của mỗi khách: **`SEVQR<ID Telegram>NAP<ID đơn>`** (VD: `SEVQR888888NAP123`).
+- Nội dung chuyển khoản cố định của mỗi khách: **`NAP<ID Telegram>`** (VD: `NAP888888`) — mỗi người dùng có nội dung riêng, tự sinh theo Telegram User ID.
 - QR lấy đúng **bank / số tài khoản / chủ tài khoản** mà server trả về (không hardcode, không sửa backend).
 - Số tiền trên QR = số tiền khách nhập (giữ nguyên, không bị reset khi refresh).
 - Nút **"TÔI ĐÃ CHUYỂN KHOẢN — KIỂM TRA NGAY"** vẫn gửi yêu cầu cho Admin để dự phòng; nếu Webhook nhận giao dịch khớp trước thì đơn được tự duyệt, nút duyệt tay sẽ không cộng trùng.
 
-> Webhook Thuê API Bank nhận `POST /webhook/thueapibank`, xác thực header `signature`, đọc `transactions[]` (`type`, `transactionID`, `amount`, `description`) và chỉ tự cộng khi giao dịch IN khớp chính xác số tiền + nội dung QR của một đơn nạp đang chờ. Giao dịch được chống xử lý trùng bằng `transactionID`.
+> Webhook Thuê API Bank nhận `POST /webhook/thueapibank`, xác thực header `signature`, đọc `transactions[]` (`type`, `transactionID`, `amount`, `description`) và chỉ tự cộng cho giao dịch `IN` có nội dung đúng `NAP<ID Telegram>`. Hệ thống đối chiếu đúng người dùng + số tiền thực nhận, cộng đúng số tiền vào số dư, ghi lịch sử nạp và chống cộng trùng bằng `transactionID`. Giao dịch `OUT` hoặc nội dung không hợp lệ bị bỏ qua.
 
 ---
 
@@ -94,7 +94,7 @@ Sửa 2 dòng đó là đổi tên hiển thị (màn hình chờ + header + ti�
 1. Trong Railway Variables (hoặc `.env`), thêm `THUE_API_BANK_WEBHOOK_SECRET` bằng API KEY tại mục Webhooks của Thuê API Bank. Đây là API KEY dùng cho header `signature`, không phải Token API đọc lịch sử giao dịch.
 2. Đặt `BANK_AUTO_APPROVE_DELAY=0` (hoặc 1–60 giây nếu cần độ trễ).
 3. Đăng ký URL webhook: `https://TEN-MIEN-CUA-BAN/webhook/thueapibank`.
-4. Chọn đúng kết nối VietinBank OpenAPI và gửi kiểm thử. Endpoint nhận `POST`; mở URL bằng trình duyệt sẽ trả trạng thái kiểm tra GET, không thực hiện cộng tiền.
-5. Cấu hình tài khoản nhận QR bằng `QR_BANK`, `QR_ACCOUNT`, `QR_HOLDER`; QR sẽ tự chứa số tiền và nội dung riêng của từng đơn.
+4. Chọn đúng kết nối BIDV OpenAPI và gửi kiểm thử. Endpoint nhận `POST`; mở URL bằng trình duyệt sẽ trả trạng thái kiểm tra GET, không thực hiện cộng tiền.
+5. Cấu hình tài khoản nhận QR bằng `QR_BANK` (mặc định `BIDV`), `QR_ACCOUNT` (mặc định `8951190320`), `QR_HOLDER` (mặc định `BACH CONG HIEU HUY`); QR sẽ tự chứa số tiền và nội dung riêng `NAP<ID Telegram>` của từng người dùng.
 
-Webhook chỉ tự cộng giao dịch `type=IN`, có `transactionID`, đúng số tiền và đúng nội dung mã đơn đang chờ. Giao dịch sai nội dung/số tiền hoặc đã xử lý sẽ không cộng tiền. Không chia sẻ Token API hay API KEY trong ảnh/log công khai.
+Webhook chỉ tự cộng giao dịch `type=IN`, có `transactionID`, nội dung đúng `NAP<ID Telegram>`; giao dịch OUT, sai nội dung hoặc đã xử lý sẽ không cộng tiền. Không chia sẻ Token API hay API KEY trong ảnh/log công khai.
