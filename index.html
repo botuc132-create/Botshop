@@ -21806,7 +21806,7 @@ buyKey(1);</code></pre>
     throw new Error('Chức năng này chưa được bật.');
   };
 
-  /* ─────────── nạp tiền: QR theo từng đơn (memo SEVQR<uid>NAP<id>) ─────────── */
+  /* ─────────── nạp tiền: QR theo từng đơn (memo SEVQR<uid>NAP<deposit_id>) ─────────── */
   function depositMemo() {
     return (SY.deposit && SY.deposit.content) ? SY.deposit.content : '';
   }

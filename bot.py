@@ -51,8 +51,8 @@ QR_TEMPLATE = os.getenv('QR_TEMPLATE', 'compact').strip()
 QR_SHOWINFO = os.getenv('QR_SHOWINFO', 'false').strip().lower()
 QR_MEMO_PREFIX = 'SEVQR'
 QR_MEMO_SUFFIX = os.getenv('QR_MEMO_SUFFIX', 'NAP').strip().upper() or 'NAP'
-SEPAY_WEBHOOK_API_KEY = os.getenv('SEPAY_WEBHOOK_API_KEY', '').strip()
-SEPAY_AUTO_APPROVE_DELAY = max(0, min(60, int(os.getenv('SEPAY_AUTO_APPROVE_DELAY', '6') or '6')))
+THUE_API_BANK_WEBHOOK_SECRET = os.getenv('THUE_API_BANK_WEBHOOK_SECRET', '').strip()
+BANK_AUTO_APPROVE_DELAY = max(0, min(60, int(os.getenv('BANK_AUTO_APPROVE_DELAY', '0') or '0')))
 MINI_APP_URL = os.getenv('MINI_APP_URL', '').strip()
 CUSTOM_BUTTON_EMOJI_ID = '6168207816042487487'
 DB_POOL = None
@@ -277,7 +277,9 @@ def init_db():
         "CREATE INDEX IF NOT EXISTS idx_balance_transactions_user ON balance_transactions(user_id,id DESC)",
         "ALTER TABLE deposits ADD COLUMN IF NOT EXISTS sepay_transaction_id TEXT",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_deposits_sepay_transaction ON deposits(sepay_transaction_id) WHERE sepay_transaction_id IS NOT NULL",
-        "CREATE TABLE IF NOT EXISTS sepay_webhook_events (transaction_id TEXT PRIMARY KEY, deposit_id BIGINT, received_at TEXT NOT NULL, payload JSONB)",
+        "ALTER TABLE deposits ADD COLUMN IF NOT EXISTS bank_transaction_id TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_deposits_bank_transaction ON deposits(bank_transaction_id) WHERE bank_transaction_id IS NOT NULL",
+        "CREATE TABLE IF NOT EXISTS bank_webhook_events (transaction_id TEXT PRIMARY KEY, deposit_id BIGINT, received_at TEXT NOT NULL, payload JSONB)",
         "CREATE TABLE IF NOT EXISTS discount_coupons (id BIGSERIAL PRIMARY KEY, code CHAR(5) UNIQUE NOT NULL, discount_percent INTEGER NOT NULL CHECK(discount_percent BETWEEN 1 AND 90), max_uses INTEGER NOT NULL CHECK(max_uses > 0), used_count INTEGER NOT NULL DEFAULT 0, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, created_at TEXT NOT NULL)",
     ]
     with db() as con:
@@ -2389,70 +2391,121 @@ async def api_purchase(request: Request):
             'quantity':qty,'discount':discount,'guide_url':guide_url,'message':'Mua hàng thành công.'}
 
 
-@web_app.post('/webhook/sepay')
-async def sepay_webhook(request: Request):
-    if not SEPAY_WEBHOOK_API_KEY:
-        raise HTTPException(status_code=503, detail='Webhook API key is not configured.')
-    auth = request.headers.get('authorization', '').strip()
-    expected = 'Apikey ' + SEPAY_WEBHOOK_API_KEY
-    if not hmac.compare_digest(auth, expected):
-        raise HTTPException(status_code=401, detail='Unauthorized')
+@web_app.get('/webhook/thueapibank')
+async def thueapibank_webhook_health():
+    # GET is only a browser/endpoint health check. Actual bank events must use POST.
+    return {'status': True, 'service': 'thueapibank-webhook', 'method': 'POST'}
+
+
+@web_app.post('/webhook/thueapibank')
+async def thueapibank_webhook(request: Request):
+    if not THUE_API_BANK_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail='Webhook signature secret is not configured.')
+
+    # Thuê API Bank sends its API KEY directly in the `signature` header.
+    actual = request.headers.get('signature', '').strip()
+    if not actual or not hmac.compare_digest(actual, THUE_API_BANK_WEBHOOK_SECRET):
+        raise HTTPException(status_code=401, detail='Invalid signature')
+
     try:
         payload = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail='Invalid JSON')
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail='Invalid payload')
-    if str(payload.get('transferType', '')).lower() not in ('in', 'in_only', 'credit', ''):
-        return {'success': True, 'ignored': True, 'reason': 'not incoming'}
-    try:
-        amount = int(float(payload.get('transferAmount') or payload.get('amount') or 0))
-        txid = str(payload.get('id') or payload.get('transactionId') or '').strip()
-        content = str(payload.get('content') or payload.get('description') or '').upper()
-    except Exception:
-        raise HTTPException(status_code=400, detail='Invalid transaction fields')
-    if amount <= 0 or not txid or not content:
-        raise HTTPException(status_code=400, detail='Missing transaction id, amount or content')
-    match = re.search(r'SEVQR(\d+)NAP(\d+)', content)
-    if not match:
-        return {'success': True, 'matched': False}
-    uid, did = int(match.group(1)), int(match.group(2))
-    await asyncio.sleep(SEPAY_AUTO_APPROVE_DELAY)
-    approved = None
-    with db() as con:
-        con.execute('BEGIN')
-        claimed = con.execute('INSERT INTO sepay_webhook_events(transaction_id,deposit_id,received_at,payload) VALUES(?,?,?,?::jsonb) ON CONFLICT DO NOTHING RETURNING transaction_id', (txid, did, now(), json.dumps(payload, ensure_ascii=False))).fetchone()
-        if not claimed:
-            con.rollback()
-            return {'success': True, 'duplicate': True}
-        dep = con.execute('SELECT * FROM deposits WHERE id=? AND user_id=? FOR UPDATE', (did, uid)).fetchone()
-        if not dep or int(dep['amount']) != amount or str(dep['note'] or '').upper() != match.group(0):
-            con.commit()
-            return {'success': True, 'matched': False}
-        if dep['status'] not in ('pending', 'submitted'):
-            con.commit()
-            return {'success': True, 'already_processed': True}
-        con.execute('UPDATE users SET balance=balance+? WHERE user_id=?', (amount, uid))
-        balance = con.execute('SELECT balance,username,full_name FROM users WHERE user_id=?', (uid,)).fetchone()
-        con.execute("INSERT INTO balance_transactions(user_id,admin_id,action,amount,balance_after,note,created_at) VALUES(?,0,'deposit',?,?,?,?)", (uid, amount, balance['balance'], f'SePay tự duyệt #{did} · {txid}', now()))
-        con.execute("UPDATE deposits SET status='approved',sepay_transaction_id=? WHERE id=?", (txid, did))
-        approved = {'uid': uid, 'amount': amount, 'balance': balance['balance'], 'username': balance['username'], 'full_name': balance['full_name'], 'note': dep['note'], 'deposit_id': did}
-        con.commit()
-    if approved:
-        uname = '@' + approved['username'] if approved['username'] else 'Không có'
-        notice = (f"NẠP TIỀN THÀNH CÔNG\nID: {approved['uid']}\nUsername: {uname}\n"
-                  f"Full name: {approved['full_name'] or 'Không có'}\n+{approved['amount']:,}đ\nND: {approved['note']}\n"
-                  f"Số dư: {approved['balance']:,}đ")
+    if not isinstance(payload, dict) or payload.get('status') != 'success':
+        raise HTTPException(status_code=400, detail='Invalid webhook payload')
+
+    transactions = payload.get('transactions') or []
+    if not isinstance(transactions, list):
+        raise HTTPException(status_code=400, detail='transactions must be an array')
+
+    results = []
+    for tx in transactions:
+        if not isinstance(tx, dict):
+            continue
+        txid = str(tx.get('transactionID') or '').strip()
+        tx_type = str(tx.get('type') or '').strip().upper()
+        content = str(tx.get('description') or '').strip().upper()
         try:
-            await asyncio.to_thread(_telegram_http, 'sendMessage', {'chat_id': approved['uid'], 'text': notice})
-        except Exception:
-            log.exception('Could not notify user about SePay deposit %s', did)
-        for aid in ADMIN_IDS:
+            raw_amount = str(tx.get('amount') or '').strip()
+            if not re.fullmatch(r'\d+(?:\.0+)?', raw_amount):
+                continue
+            amount = int(float(raw_amount))
+        except (TypeError, ValueError):
+            continue
+        if not txid or amount <= 0 or tx_type != 'IN' or not content:
+            continue
+
+        match = re.search(r'SEVQR(\d+)NAP(\d+)', content)
+        if not match:
+            results.append({'transactionID': txid, 'matched': False})
+            continue
+        uid, did = int(match.group(1)), int(match.group(2))
+
+        if BANK_AUTO_APPROVE_DELAY:
+            await asyncio.sleep(BANK_AUTO_APPROVE_DELAY)
+
+        approved = None
+        with db() as con:
+            con.execute('BEGIN')
+            dep = con.execute('SELECT * FROM deposits WHERE id=? AND user_id=? FOR UPDATE', (did, uid)).fetchone()
+            if not dep or int(dep['amount']) != amount or str(dep['note'] or '').upper() != match.group(0):
+                con.commit()
+                results.append({'transactionID': txid, 'matched': False})
+                continue
+            if dep['status'] not in ('pending', 'submitted'):
+                con.commit()
+                results.append({'transactionID': txid, 'already_processed': True})
+                continue
+
+            claimed = con.execute(
+                "INSERT INTO bank_webhook_events(transaction_id,deposit_id,received_at,payload) VALUES(?,?,?,?::jsonb) ON CONFLICT DO NOTHING RETURNING transaction_id",
+                (txid, did, now(), json.dumps(payload, ensure_ascii=False)),
+            ).fetchone()
+            if not claimed:
+                con.rollback()
+                results.append({'transactionID': txid, 'duplicate': True})
+                continue
+
+            con.execute('UPDATE users SET balance=balance+? WHERE user_id=?', (amount, uid))
+            balance = con.execute('SELECT balance,username,full_name FROM users WHERE user_id=?', (uid,)).fetchone()
+            if not balance:
+                con.rollback()
+                results.append({'transactionID': txid, 'matched': False})
+                continue
+            con.execute(
+                "INSERT INTO balance_transactions(user_id,admin_id,action,amount,balance_after,note,created_at) VALUES(?,0,'deposit',?,?,?,?)",
+                (uid, amount, balance['balance'], f'Thuê API Bank tự duyệt #{did} · {txid}', now()),
+            )
+            con.execute("UPDATE deposits SET status='approved',bank_transaction_id=? WHERE id=?", (txid, did))
+            approved = {
+                'uid': uid, 'amount': amount, 'balance': balance['balance'],
+                'username': balance['username'], 'full_name': balance['full_name'],
+                'note': dep['note'], 'deposit_id': did,
+            }
+            con.commit()
+
+        if approved:
+            uname = '@' + approved['username'] if approved['username'] else 'Không có'
+            notice = (
+                f"NẠP TIỀN THÀNH CÔNG\nID: {approved['uid']}\nUsername: {uname}\n"
+                f"Full name: {approved['full_name'] or 'Không có'}\n+{approved['amount']:,}đ\n"
+                f"ND: {approved['note']}\nSố dư: {approved['balance']:,}đ"
+            )
             try:
-                await asyncio.to_thread(_telegram_http, 'sendMessage', {'chat_id': aid, 'text': f'✅ SEPAY TỰ DUYỆT #{did}\nID: {uid}\nSố tiền: {amount:,}đ\nGiao dịch: {txid}'})
+                await asyncio.to_thread(_telegram_http, 'sendMessage', {'chat_id': approved['uid'], 'text': notice})
             except Exception:
-                log.exception('Could not notify admin about SePay deposit %s', did)
-    return {'success': True, 'approved': bool(approved), 'deposit_id': did}
+                log.exception('Could not notify user about bank deposit %s', did)
+            for aid in ADMIN_IDS:
+                try:
+                    await asyncio.to_thread(
+                        _telegram_http, 'sendMessage',
+                        {'chat_id': aid, 'text': f'✅ NGÂN HÀNG TỰ DUYỆT #{did}\nID: {uid}\nSố tiền: {amount:,}đ\nGiao dịch: {txid}\nNội dung: {content}'},
+                    )
+                except Exception:
+                    log.exception('Could not notify admin about bank deposit %s', did)
+            results.append({'transactionID': txid, 'approved': True, 'deposit_id': did})
+
+    return {'status': True, 'msg': 'OK', 'results': results}
 
 
 @web_app.post('/api/deposits/{deposit_id}/cancel')

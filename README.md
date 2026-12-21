@@ -1,7 +1,6 @@
 # JINNY SHOP — Mini App giao diện mới (nối API cũ)
 
-Bản này **giữ nguyên 100% backend** (`bot.py` y như file gốc — không sửa 1 dòng nào).
-Toàn bộ phần nối dữ liệu nằm trong `index.html`, gọi đúng các API cũ mà bot đã có.
+Bản này giữ nguyên các chức năng shop hiện có và cập nhật phần nạp tiền: QR riêng theo từng đơn + Webhook Thuê API Bank để tự đối soát và cộng số dư khi giao dịch khớp.
 
 ---
 
@@ -33,17 +32,14 @@ của bot → **sửa ở đâu cũng đồng bộ ngay**, không có dữ liệ
 
 ---
 
-## 3. QR nạp tiền: 1 mã cố định / user
+## 3. QR nạp tiền: mã riêng cho từng đơn
 
-- Nội dung chuyển khoản cố định của mỗi khách: **`NAP<ID Telegram>`** (VD: `NAP888888`).
+- Nội dung chuyển khoản cố định của mỗi khách: **`SEVQR<ID Telegram>NAP<ID đơn>`** (VD: `SEVQR888888NAP123`).
 - QR lấy đúng **bank / số tài khoản / chủ tài khoản** mà server trả về (không hardcode, không sửa backend).
 - Số tiền trên QR = số tiền khách nhập (giữ nguyên, không bị reset khi refresh).
-- Nút **"TÔI ĐÃ CHUYỂN KHOẢN — KIỂM TRA NGAY"** vẫn như cũ: bấm là gửi yêu cầu cho Admin,
-  Admin bấm ✅ DUYỆT trong Telegram là tiền vào ví.
+- Nút **"TÔI ĐÃ CHUYỂN KHOẢN — KIỂM TRA NGAY"** vẫn gửi yêu cầu cho Admin để dự phòng; nếu Webhook nhận giao dịch khớp trước thì đơn được tự duyệt, nút duyệt tay sẽ không cộng trùng.
 
-> ⚠️ Lưu ý: webhook SePay của bot chỉ tự cộng khi nội dung CK đúng dạng `SEVQR<ID>NAP<id đơn>`.
-> Vì mã đang để cố định `NAP<ID>` nên tiền sẽ **không auto cộng**, phải duyệt tay bằng nút
-> (hoặc Admin cộng tay trong phần Người dùng). Nếu muốn auto cộng trở lại thì phải dùng mã theo đơn.
+> Webhook Thuê API Bank nhận `POST /webhook/thueapibank`, xác thực header `signature`, đọc `transactions[]` (`type`, `transactionID`, `amount`, `description`) và chỉ tự cộng khi giao dịch IN khớp chính xác số tiền + nội dung QR của một đơn nạp đang chờ. Giao dịch được chống xử lý trùng bằng `transactionID`.
 
 ---
 
@@ -91,3 +87,14 @@ Sửa 2 dòng đó là đổi tên hiển thị (màn hình chờ + header + ti�
 2. Mua thử 1 key → số dư trừ đúng, key hiện ngay + bot nhắn Telegram.
 3. Vào Nạp tiền → nhập 20.000 → QR hiện số tiền + nội dung `NAP<ID>` → bấm nút kiểm tra → Admin nhận tin nhắn duyệt.
 4. Vào Cá Nhân → mở bảng quản trị → thêm key / sửa giá thử → quay ra trang chủ thấy đổi ngay.
+
+
+## 8. Cấu hình Thuê API Bank
+
+1. Trong Railway Variables (hoặc `.env`), thêm `THUE_API_BANK_WEBHOOK_SECRET` bằng API KEY tại mục Webhooks của Thuê API Bank. Đây là API KEY dùng cho header `signature`, không phải Token API đọc lịch sử giao dịch.
+2. Đặt `BANK_AUTO_APPROVE_DELAY=0` (hoặc 1–60 giây nếu cần độ trễ).
+3. Đăng ký URL webhook: `https://TEN-MIEN-CUA-BAN/webhook/thueapibank`.
+4. Chọn đúng kết nối VietinBank OpenAPI và gửi kiểm thử. Endpoint nhận `POST`; mở URL bằng trình duyệt sẽ trả trạng thái kiểm tra GET, không thực hiện cộng tiền.
+5. Cấu hình tài khoản nhận QR bằng `QR_BANK`, `QR_ACCOUNT`, `QR_HOLDER`; QR sẽ tự chứa số tiền và nội dung riêng của từng đơn.
+
+Webhook chỉ tự cộng giao dịch `type=IN`, có `transactionID`, đúng số tiền và đúng nội dung mã đơn đang chờ. Giao dịch sai nội dung/số tiền hoặc đã xử lý sẽ không cộng tiền. Không chia sẻ Token API hay API KEY trong ảnh/log công khai.
