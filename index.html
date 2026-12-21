@@ -22084,6 +22084,7 @@ buyKey(1);</code></pre>
     <button type="button" class="adm-tab" data-atab="prod" onclick="switchAdminTab('prod')">Danh mục &amp; Sản phẩm</button>
     <button type="button" class="adm-tab" data-atab="keys" onclick="switchAdminTab('keys')">Kho Key</button>
     <button type="button" class="adm-tab" data-atab="users" onclick="switchAdminTab('users')">Người dùng</button>
+    <button type="button" class="adm-tab" data-atab="sell" onclick="switchAdminTab('sell')">Danh Sách Sell</button>
     <button type="button" class="adm-tab" data-atab="setup" onclick="switchAdminTab('setup')">Ảnh &amp; Hiển thị</button>
     <button type="button" class="adm-tab" data-atab="tools" onclick="switchAdminTab('tools')">Công cụ</button>
   </div>
@@ -22092,6 +22093,7 @@ buyKey(1);</code></pre>
     <div class="adm-pane" id="admPaneProd"></div>
     <div class="adm-pane" id="admPaneKeys"></div>
     <div class="adm-pane" id="admPaneUsers"></div>
+    <div class="adm-pane" id="admPaneSell"></div>
     <div class="adm-pane" id="admPaneSetup"></div>
     <div class="adm-pane" id="admPaneTools"></div>
   </div>
@@ -22164,10 +22166,11 @@ buyKey(1);</code></pre>
   window.switchAdminTab = function (tab) {
     A.tab = tab;
     document.querySelectorAll('#admTabs .adm-tab').forEach(b => b.classList.toggle('active', b.dataset.atab === tab));
-    ['dash', 'prod', 'keys', 'users', 'setup', 'tools'].forEach(t => {
+    ['dash', 'prod', 'keys', 'users', 'sell', 'setup', 'tools'].forEach(t => {
       const pane = document.getElementById('admPane' + t.charAt(0).toUpperCase() + t.slice(1));
       if (pane) pane.classList.toggle('active', t === tab);
     });
+    if (tab === 'sell') admLoadSellTab();
     refreshIcons();
   };
 
@@ -22541,6 +22544,140 @@ buyKey(1);</code></pre>
       admFlash(items.length
         ? items.slice(0, 3).map(x => (x.product_name || x.status || '') + ' • ' + fmt(x.total_price || x.amount) + ' • ' + String(x.created_at || '').slice(0, 10)).join(' | ')
         : 'Không có dữ liệu');
+    } catch (e) { admFlash(e.message, true); }
+  };
+
+  /* ── DANH SÁCH SELL: seller (id, số dư, bỏ sell, cộng/trừ) + tồn kho đang bán ── */
+  window.admLoadSellTab = async function () {
+    const pane = document.getElementById('admPaneSell');
+    if (!pane) return;
+    const keepQ = (document.getElementById('admSellQuery') || {}).value || '';
+    pane.innerHTML = `
+      <div class="adm-card">
+        <div class="adm-card-title"><i data-lucide="store" style="width:15px;height:15px"></i> DANH SÁCH SELLER</div>
+        <div class="adm-row">
+          <input class="adm-input" id="admSellQuery" value="${esc(keepQ)}" placeholder="Lọc theo ID hoặc @username">
+          <button type="button" class="adm-btn primary" onclick="admLoadSellTab()">Tải</button>
+        </div>
+        <div class="adm-note">Mỗi seller hiện ID, số dư ví, tổng nạp và số đơn. <b>Bỏ sell</b> thu quyền seller, <b>+ Cộng</b> / <b>− Trừ</b> cộng trừ tiền trong ví.</div>
+      </div>
+      <div id="admSellList"><div class="adm-card"><div class="adm-empty">Đang tải danh sách seller...</div></div></div>
+      <div class="adm-card">
+        <div class="adm-card-title"><i data-lucide="boxes" style="width:15px;height:15px"></i> HÀNG ĐANG BÁN · TỒN KHO</div>
+        <div class="adm-note">ID gói + tồn kho. <b>+ Kho</b> dán key mới, <b>− Kho</b> bớt key, <b>Bỏ sell</b> dừng bán cả sản phẩm.</div>
+      </div>
+      <div id="admStockList"><div class="adm-card"><div class="adm-empty">Đang tải tồn kho...</div></div></div>`;
+    refreshIcons();
+    try {
+      const r = await admApi('sell_list', { q: keepQ });
+      renderSellSellers(r.items || []);
+    } catch (e) {
+      const box = document.getElementById('admSellList');
+      if (box) box.innerHTML = '<div class="adm-card"><div class="adm-empty">' + esc(e.message) + '</div></div>';
+    }
+    try {
+      const s = await admApi('sell_stock');
+      renderSellStock(s.items || []);
+    } catch (e) {
+      const box = document.getElementById('admStockList');
+      if (box) box.innerHTML = '<div class="adm-card"><div class="adm-empty">' + esc(e.message) + '</div></div>';
+    }
+  };
+
+  function renderSellSellers(items) {
+    const box = document.getElementById('admSellList');
+    if (!box) return;
+    if (!items.length) {
+      box.innerHTML = '<div class="adm-card"><div class="adm-empty">Chưa có seller nào được cấp quyền.</div></div>';
+      return;
+    }
+    box.innerHTML = items.map(u => `
+      <div class="adm-card">
+        <div class="adm-opt" style="align-items:flex-start">
+          <div class="adm-opt-info">
+            <span class="adm-opt-name">${esc(u.full_name || 'Người dùng')}</span>
+            <span class="adm-opt-meta">@${esc(u.username || 'không có')} • ID ${u.user_id} • SỐ DƯ ${fmt(u.balance)}</span>
+            <span class="adm-opt-meta">Nạp ${fmt(u.total_deposit)} • ${Number(u.total_orders || 0)} đơn${u.is_locked ? ' • ĐANG KHÓA' : ''}</span>
+          </div>
+          <div class="adm-opt-actions">
+            <button type="button" class="adm-mini" onclick="admSellBalance(${u.user_id}, 'add_balance')">+ Cộng</button>
+            <button type="button" class="adm-mini" onclick="admSellBalance(${u.user_id}, 'subtract_balance')">− Trừ</button>
+            <button type="button" class="adm-mini off" onclick="admSellRemove(${u.user_id}, '${q(u.username || u.full_name || u.user_id)}')">Bỏ sell</button>
+          </div>
+        </div>
+      </div>`).join('');
+    refreshIcons();
+  }
+
+  function renderSellStock(items) {
+    const box = document.getElementById('admStockList');
+    if (!box) return;
+    if (!items.length) {
+      box.innerHTML = '<div class="adm-card"><div class="adm-empty">Chưa có sản phẩm nào.</div></div>';
+      return;
+    }
+    box.innerHTML = items.map(o => `
+      <div class="adm-card">
+        <div class="adm-opt" style="align-items:flex-start">
+          <div class="adm-opt-info">
+            <span class="adm-opt-name">${esc(o.product_name)} • ${esc(o.duration_label)}</span>
+            <span class="adm-opt-meta">ID gói ${o.id} • TỒN KHO ${Number(o.stock || 0)} • Giá ${fmt(o.price)} • Sell ${fmt(o.sell_price)}${o.is_active ? '' : ' • ĐANG DỪNG BÁN'}</span>
+          </div>
+          <div class="adm-opt-actions">
+            <button type="button" class="adm-mini on" onclick="admSellAddStock(${o.id})">+ Kho</button>
+            <button type="button" class="adm-mini off" onclick="admSellCutStock(${o.id}, ${Number(o.stock || 0)})">− Kho</button>
+            <button type="button" class="adm-mini ${o.is_active ? 'off' : 'on'}" onclick="admSellToggleProduct(${o.product_id})">${o.is_active ? 'Bỏ sell' : 'Bán lại'}</button>
+          </div>
+        </div>
+      </div>`).join('');
+    refreshIcons();
+  }
+
+  window.admSellBalance = async function (uid, action) {
+    const r = await admForm(action === 'add_balance' ? 'Cộng tiền vào ví' : 'Trừ tiền trong ví',
+      [{ key: 'amount', label: 'Số tiền (đ)', type: 'number', placeholder: '50000' }]);
+    if (!r || !r.amount) return;
+    try {
+      const res = await admApi(action, { user_id: uid, amount: Number(r.amount) });
+      admFlash('Đã cập nhật ví. Số dư mới: ' + fmt(res.balance));
+      admLoadSellTab();
+    } catch (e) { admFlash(e.message, true); }
+  };
+
+  window.admSellRemove = async function (uid, name) {
+    if (!confirm('Bỏ quyền sell của ' + name + ' (ID ' + uid + ') ?')) return;
+    try {
+      admFlash((await admApi('remove_sell', { user_id: uid })).message);
+      admLoadSellTab();
+    } catch (e) { admFlash(e.message, true); }
+  };
+
+  window.admSellAddStock = async function (oid) {
+    const r = await admForm('Thêm key vào kho · ID gói ' + oid,
+      [{ key: 'keys', label: 'Mỗi dòng 1 key / acc', type: 'textarea', placeholder: 'user|pass' }]);
+    if (!r || !r.keys) return;
+    try {
+      admFlash((await admApi('add_keys', { option_id: oid, keys: r.keys })).message);
+      admLoadSellTab();
+    } catch (e) { admFlash(e.message, true); }
+  };
+
+  window.admSellCutStock = async function (oid, stock) {
+    if (Number(stock) < 1) { admFlash('Kho đang trống, không còn key để bớt.', true); return; }
+    const r = await admForm('Bớt key khỏi kho · đang có ' + stock,
+      [{ key: 'quantity', label: 'Số key muốn xoá', type: 'number', value: '1', placeholder: '1' }]);
+    if (!r || !r.quantity) return;
+    if (!confirm('Xoá ' + r.quantity + ' key còn trong kho của gói ' + oid + ' ? Không hoàn tác được.')) return;
+    try {
+      admFlash((await admApi('cut_stock', { option_id: oid, quantity: Number(r.quantity) })).message);
+      admLoadSellTab();
+    } catch (e) { admFlash(e.message, true); }
+  };
+
+  window.admSellToggleProduct = async function (pid) {
+    try {
+      admFlash((await admApi('toggle_product_sale', { product_id: pid })).message);
+      admLoadSellTab();
     } catch (e) { admFlash(e.message, true); }
   };
 

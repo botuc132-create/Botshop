@@ -3225,6 +3225,34 @@ async def api_admin_action(request: Request):
                 if kind=='deposits': rows=con.execute('SELECT id,amount,status,note,created_at FROM deposits WHERE user_id=? ORDER BY id DESC LIMIT 20',(uid,)).fetchall()
                 else: rows=con.execute('SELECT id,product_name,duration_label,quantity,total_price,created_at FROM purchases WHERE user_id=? ORDER BY id DESC LIMIT 20',(uid,)).fetchall()
                 return {'items':rows}
+            if action=='sell_list':
+                q=str(data.get('q') or '').strip().lstrip('@').lower()
+                sql=('SELECT u.user_id,u.username,u.full_name,u.balance,u.is_locked,u.last_seen,'
+                     "(SELECT COALESCE(SUM(d.amount),0) FROM deposits d WHERE d.user_id=u.user_id AND d.status='approved') AS total_deposit,"
+                     '(SELECT COUNT(*) FROM purchases p WHERE p.user_id=u.user_id) AS total_orders '
+                     'FROM users u WHERE u.is_seller=TRUE')
+                params=[]
+                if q:
+                    sql+=" AND (LOWER(COALESCE(u.username,'')) LIKE ? OR CAST(u.user_id AS TEXT) LIKE ?)"
+                    params=[f'%{q}%',f'%{q}%']
+                sql+=' ORDER BY u.balance DESC, u.user_id ASC LIMIT 300'
+                rows=con.execute(sql,params).fetchall()
+                return {'items':rows,'count':len(rows)}
+            if action=='sell_stock':
+                rows=con.execute("""SELECT po.id,po.product_id,po.duration_label,po.price,po.sell_price,p.name AS product_name,p.is_active,
+                    COUNT(pk.id) FILTER (WHERE pk.status='available') AS stock
+                    FROM product_options po JOIN products p ON p.id=po.product_id
+                    LEFT JOIN product_keys pk ON pk.option_id=po.id
+                    GROUP BY po.id,po.product_id,po.duration_label,po.price,po.sell_price,p.id,p.name,p.is_active
+                    ORDER BY po.product_id,po.id""").fetchall()
+                return {'items':rows}
+            if action=='cut_stock':
+                oid=int(data.get('option_id') or 0); qty=int(data.get('quantity') or 0)
+                if oid<1: raise HTTPException(status_code=400,detail='Thiếu ID gói thời hạn.')
+                if qty<1 or qty>100000: raise HTTPException(status_code=400,detail='Số lượng không hợp lệ (1–100000).')
+                cur=con.execute("DELETE FROM product_keys WHERE id IN (SELECT id FROM product_keys WHERE option_id=? AND status='available' ORDER BY id DESC LIMIT ?)",(oid,qty))
+                left=con.execute("SELECT COUNT(*) AS n FROM product_keys WHERE option_id=? AND status='available'",(oid,)).fetchone()['n']
+                return {'success':True,'deleted':cur.rowcount,'stock':left,'message':f'Đã bớt {cur.rowcount} key khỏi kho. Còn {left} key.'}
             if action=='add_category':
                 name=str(data.get('name','')).strip()
                 if not name or len(name)>80: raise HTTPException(status_code=400,detail='Tên danh mục không hợp lệ.')
