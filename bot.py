@@ -976,15 +976,27 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith('deposit:submitted:'):
         deposit_id = int(data.split(':')[2])
         with db() as con:
-            dep = con.execute('SELECT d.*,u.full_name,u.username FROM deposits d JOIN users u ON u.user_id=d.user_id WHERE d.id=? AND d.user_id=? FOR UPDATE', (deposit_id, user.id)).fetchone()
+            dep = con.execute('SELECT d.*,u.full_name,u.username,u.balance FROM deposits d JOIN users u ON u.user_id=d.user_id WHERE d.id=? AND d.user_id=? FOR UPDATE', (deposit_id, user.id)).fetchone()
             if not dep:
                 await q.edit_message_caption(caption='Không tìm thấy đơn nạp.', reply_markup=None)
                 return
-            if dep['status'] != 'pending':
-                await q.edit_message_caption(caption='Đơn này đã được gửi hoặc xử lý.', reply_markup=None)
+            if dep['status'] == 'approved':
+                await q.edit_message_caption(
+                    caption=(f"✅ Đơn nạp #{deposit_id} đã được cộng tự động rồi.\n"
+                             f"💰 +{dep['amount']:,}đ · Số dư hiện tại: {dep['balance']:,}đ"),
+                    reply_markup=None)
                 return
-            con.execute("UPDATE deposits SET status='submitted' WHERE id=?", (deposit_id,))
-        await q.edit_message_caption(caption=f"📨 Đã gửi yêu cầu xác nhận nạp #{deposit_id}. Admin sẽ kiểm tra giao dịch.\n💰 Số tiền: {dep['amount']:,}đ\n📝 Nội dung: {dep['note']}", reply_markup=None)
+            if dep['status'] not in ('pending', 'submitted'):
+                await q.edit_message_caption(
+                    caption=f"Đơn #{deposit_id} đã đóng ({dep['status']}), không gửi xác nhận nữa.", reply_markup=None)
+                return
+            con.execute("UPDATE deposits SET status='submitted' WHERE id=? AND status='pending'", (deposit_id,))
+        await q.edit_message_caption(
+            caption=(f"📨 Đã báo admin kiểm tra đơn nạp #{deposit_id}.\n"
+                     f"💰 Số tiền: {dep['amount']:,}đ\n📝 Nội dung: {dep['note']}\n\n"
+                     "Hệ thống vẫn tự cộng tiền ngay khi ngân hàng báo có, không cần bấm nút này. "
+                     "Nút này chỉ dùng khi quá 10 phút mà tiền chưa vào ví."),
+            reply_markup=None)
         await notify_admins(context, deposit_id, dep['amount'], dep['note'], dep['full_name'], user.id, dep['username'])
     elif data.startswith('deposit:cancel:'):
         deposit_id = int(data.split(':')[2])
@@ -1582,7 +1594,7 @@ async def show_admin_user(msg, uid):
 
 async def notify_admins(context, deposit_id, amount, memo, full_name, uid, username):
     username_text = '@' + username if username else 'Không có'
-    body = (f"💳 YÊU CẦU XÁC NHẬN NẠP TIỀN\n\n🧾 Mã đơn: #{deposit_id}\n💰 Số tiền: {amount:,}đ\n📝 Nội dung CK: {memo}\n👤 Tên: {escape(full_name or 'Không có')}\n🆔 ID: {uid}\n📛 Username: {escape(username_text)}\n🕒 Thời gian xác nhận: {now_vn()} (GMT+7)\n\nKiểm tra giao dịch ngân hàng trước khi duyệt.")
+    body = (f"💳 KHÁCH BÁO ĐÃ CHUYỂN TIỀN\n\n🧾 Mã đơn: #{deposit_id}\n💰 Số tiền: {amount:,}đ\n📝 Nội dung CK: {memo}\n👤 Tên: {escape(full_name or 'Không có')}\n🆔 ID: {uid}\n📛 Username: {escape(username_text)}\n🕒 Thời gian xác nhận: {now_vn()} (GMT+7)\n\nĐơn này sẽ tự cộng khi API Bank báo có. Nếu tiền đã vào mà sau 10 phút bot chưa cộng (webhook lỗi/chậm) thì mới duyệt tay.")
     kb = InlineKeyboardMarkup([[InlineKeyboardButton('✅ DUYỆT', callback_data=f'deposit:approve:{deposit_id}'), InlineKeyboardButton('❌ TỪ CHỐI', callback_data=f'deposit:reject:{deposit_id}')]])
     for admin_id in ADMIN_IDS:
         try: await context.bot.send_message(chat_id=admin_id, text=body, reply_markup=kb, parse_mode='HTML')
@@ -1770,7 +1782,7 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 con.execute('UPDATE users SET last_deposit_request_at=? WHERE user_id=?', (datetime.now(timezone.utc), uid))
             context.user_data['flow'] = None
             qr_url = make_qr_url(amount, memo)
-            caption = (f'💳 THÔNG TIN NẠP TIỀN\n\n🧾 Mã đơn: #{deposit_id}\n💰 Số tiền: {amount:,}đ\n🏦 Ngân hàng: {QR_BANK}\n📝 Nội dung chuyển khoản: {memo}\n\nQuét mã QR để chuyển khoản đúng số tiền và nội dung. Sau khi chuyển xong, bấm “Đã chuyển tiền”.')
+            caption = (f'💳 THÔNG TIN NẠP TIỀN\n\n🧾 Mã đơn: #{deposit_id}\n💰 Số tiền: {amount:,}đ\n🏦 Ngân hàng: {QR_BANK}\n📝 Nội dung chuyển khoản: {memo}\n\nQuét mã QR và chuyển đúng số tiền + nội dung. Hệ thống TỰ CỘNG TIỀN ngay khi ngân hàng báo có, không cần bấm gì cả.\nNếu quá 10 phút chưa thấy tiền vào ví thì bấm “Đã chuyển tiền” để admin kiểm tra tay.')
             kb = InlineKeyboardMarkup([[InlineKeyboardButton('✅ Đã chuyển tiền', callback_data=f'deposit:submitted:{deposit_id}')], [InlineKeyboardButton('❌ Hủy', callback_data=f'deposit:cancel:{deposit_id}')]])
             await msg.reply_photo(photo=qr_url, caption=caption, reply_markup=kb)
         except Exception:
@@ -2579,11 +2591,6 @@ async def thueapibank_debug(key: str = ''):
     return {'raw_requests': raws, 'matched_transactions': events, 'open_deposits': open_deposits}
 
 
-@web_app.get('/webhook/thueapibank/diag')
-async def thueapibank_diag(key: str = ''):
-    return await thueapibank_debug(key)
-
-
 @web_app.post('/webhook/thueapibank')
 async def thueapibank_webhook(request: Request):
     raw_body = (await request.body()).decode('utf-8', 'replace')
@@ -2598,19 +2605,7 @@ async def thueapibank_webhook(request: Request):
         raise HTTPException(status_code=503, detail='Webhook signature secret is not configured.')
     if not signature or not hmac.compare_digest(signature, THUE_API_BANK_WEBHOOK_SECRET):
         _log_bank_raw(request.headers, raw_body, 'bad_signature')
-        # Gợi ý soi lỗi, KHÔNG lộ secret: header nào tới, dài bao nhiêu ký tự.
-        received_header = ''
-        for _h in _SIG_HEADERS:
-            if request.headers.get(_h):
-                received_header = _h
-                break
-        raise HTTPException(status_code=401, detail={
-            'error': 'Invalid signature',
-            'signature_header_received': received_header or None,
-            'received_length': len(signature or ''),
-            'expected_length': len(THUE_API_BANK_WEBHOOK_SECRET),
-            'hint': 'Dán đúng API KEY ở mục Webhooks bên Thuê API Bank vào biến THUE_API_BANK_WEBHOOK_SECRET (không thừa dấu cách, không xuống dòng).',
-        })
+        raise HTTPException(status_code=401, detail='Invalid signature')
 
     if payload is None:
         _log_bank_raw(request.headers, raw_body, 'invalid_json')
@@ -2669,11 +2664,21 @@ async def thueapibank_webhook(request: Request):
                     con.commit()
                     results.append({'transactionID': txid, 'matched': False, 'reason': 'legacy_deposit_mismatch'})
                     continue
-                if dep['status'] not in ('pending', 'submitted'):
+                if dep['status'] == 'approved':
                     con.commit()
                     results.append({'transactionID': txid, 'matched': True, 'already_processed': True,
-                                    'reason': f"deposit_{dep['status']}"})
+                                    'reason': 'deposit_approved'})
                     continue
+                if dep['status'] == 'rejected':
+                    con.commit()
+                    results.append({'transactionID': txid, 'matched': False, 'reason': 'deposit_rejected'})
+                    await _notify_bank_unmatched(txid, amount, content_raw,
+                                                 f'Đơn #{legacy_did} đã bị admin từ chối nên không tự cộng')
+                    continue
+                if dep['status'] in ('expired', 'cancelled', 'pending', 'submitted'):
+                    # Tiền vào đúng nội dung thì cộng, kể cả đơn cũ đã hết hạn/hủy (khách chuyển trễ).
+                    if dep['status'] in ('expired', 'cancelled'):
+                        dep = None
             else:
                 # Ưu tiên đơn đang chờ khớp đúng số tiền, sau đó đơn mới nhất của user.
                 dep = con.execute(
@@ -2776,7 +2781,7 @@ async def api_active_deposit(request: Request):
         created = dep['created_at']
         dt = datetime.fromisoformat(created.replace('Z', '+00:00')) if isinstance(created, str) else created
         if dt.tzinfo is None: dt = dt.replace(tzinfo=timezone.utc)
-        remaining = max(0, 300 - int((datetime.now(timezone.utc) - dt).total_seconds()))
+        remaining = max(0, 600 - int((datetime.now(timezone.utc) - dt).total_seconds()))
     except Exception:
         remaining = 0
     if remaining <= 0:
@@ -2811,19 +2816,19 @@ async def api_create_deposit(request: Request):
         con.execute('SELECT user_id FROM users WHERE user_id=? FOR UPDATE',(user['id'],)).fetchone()
         con.execute('''UPDATE deposits SET status='expired'
             WHERE user_id=? AND status IN ('pending','submitted')
-              AND created_at::timestamptz < NOW() - INTERVAL '5 minutes' ''',(user['id'],))
+              AND created_at::timestamptz < NOW() - INTERVAL '10 minutes' ''',(user['id'],))
         recent=con.execute("SELECT id,status,amount,note,created_at FROM deposits WHERE user_id=? AND status IN ('pending','submitted') ORDER BY id DESC LIMIT 1",(user['id'],)).fetchone()
         if recent and int(recent['amount']) == amount:
             did=int(recent['id']); memo=str(recent['note'] or '')
             if memo != make_deposit_memo(user['id']):
                 memo=make_deposit_memo(user['id'])
                 con.execute('UPDATE deposits SET note=? WHERE id=?',(memo,did))
-            remaining=300
+            remaining=600
             try:
                 created=recent['created_at']
                 created_dt=datetime.fromisoformat(created.replace('Z','+00:00')) if isinstance(created,str) else created
                 if created_dt.tzinfo is None: created_dt=created_dt.replace(tzinfo=timezone.utc)
-                remaining=max(0,300-int((datetime.now(timezone.utc)-created_dt).total_seconds()))
+                remaining=max(0,600-int((datetime.now(timezone.utc)-created_dt).total_seconds()))
             except Exception:
                 pass
             return {'deposit_id':did,'amount':amount,'transfer_content':memo,
@@ -2839,25 +2844,29 @@ async def api_create_deposit(request: Request):
         con.execute('UPDATE deposits SET note=? WHERE id=?',(memo,did))
     return {'deposit_id':did,'amount':amount,'transfer_content':memo,
             'qr_url':make_qr_url(amount,memo) + '&v=' + str(did),
-            'expires_in':300,'status':'pending'}
+            'expires_in':600,'status':'pending'}
 
 
 @web_app.post('/api/deposits/{deposit_id}/submitted')
 async def api_submit_deposit(deposit_id: int, request: Request):
     user=_mini_user(request)
     with db() as con:
-        dep=con.execute('SELECT d.*,u.full_name,u.username FROM deposits d JOIN users u ON u.user_id=d.user_id WHERE d.id=? AND d.user_id=? FOR UPDATE',(deposit_id,user['id'])).fetchone()
+        dep=con.execute('SELECT d.*,u.full_name,u.username,u.balance FROM deposits d JOIN users u ON u.user_id=d.user_id WHERE d.id=? AND d.user_id=? FOR UPDATE',(deposit_id,user['id'])).fetchone()
         if not dep: raise HTTPException(status_code=404,detail='Không tìm thấy đơn nạp.')
+        if dep['status']=='approved':
+            return {'success':True,'already_approved':True,'credited':True,'amount':int(dep['amount']),
+                    'balance':int(dep['balance']),
+                    'message':'Đơn này đã được cộng tự động rồi, tiền đã vào ví.'}
         if dep['status']=='submitted':
-            return {'success':True,'already_submitted':True,'message':'Bot đang xét duyệt đơn nạp tiền của bạn. Vui lòng không gửi spam yêu cầu cho Admin.'}
-        if dep['status']!='pending': raise HTTPException(status_code=400,detail='Đơn nạp đã được xử lý hoặc hết hạn.')
+            return {'success':True,'already_submitted':True,'message':'Đã báo admin rồi. Hệ thống vẫn tự cộng khi ngân hàng báo có, không cần bấm lại.'}
+        if dep['status']!='pending': raise HTTPException(status_code=400,detail='Đơn nạp đã hết hạn hoặc đã xử lý. Tạo đơn mới nếu bạn vừa chuyển tiền.')
         con.execute("UPDATE deposits SET status='submitted' WHERE id=?",(deposit_id,))
-    body=(f'💳 YÊU CẦU XÁC NHẬN NẠP TIỀN\n\n🧾 Mã đơn: #{deposit_id}\n💰 Số tiền: {dep["amount"]:,}đ\n📝 Nội dung CK: {dep["note"]}\n👤 Tên: {dep["full_name"] or "Không có"}\n🆔 ID: {user["id"]}\n📛 Username: @{dep["username"] or "Không có"}\n\nKiểm tra giao dịch ngân hàng trước khi duyệt.')
+    body=(f'💳 KHÁCH BÁO ĐÃ CHUYỂN TIỀN\n\n🧾 Mã đơn: #{deposit_id}\n💰 Số tiền: {dep["amount"]:,}đ\n📝 Nội dung CK: {dep["note"]}\n👤 Tên: {dep["full_name"] or "Không có"}\n🆔 ID: {user["id"]}\n📛 Username: @{dep["username"] or "Không có"}\n\nĐơn sẽ tự cộng khi API Bank báo có — chỉ duyệt tay nếu tiền đã vào mà quá 10 phút bot chưa cộng.')
     kb={'inline_keyboard':[[{'text':'✅ DUYỆT','callback_data':f'deposit:approve:{deposit_id}'},{'text':'❌ TỪ CHỐI','callback_data':f'deposit:reject:{deposit_id}'}]]}
     for aid in ADMIN_IDS:
         try: await asyncio.to_thread(_telegram_http,'sendMessage',{'chat_id':aid,'text':body,'reply_markup':kb})
         except Exception: log.exception('Cannot notify admin for deposit %s',deposit_id)
-    return {'success':True,'message':'Đã gửi yêu cầu một lần. Bot đang xét duyệt đơn nạp tiền của bạn. Vui lòng không gửi spam yêu cầu cho Admin.'}
+    return {'success':True,'message':'Đã báo admin. Thường tiền tự cộng trong 1–2 phút sau khi ngân hàng báo có, không cần bấm gì thêm.'}
 
 
 @web_app.get('/api/admin/overview')

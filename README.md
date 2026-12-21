@@ -1,103 +1,122 @@
-# Jinny Shop — bản vá webhook Thuê API Bank (BIDV)
+# JINNY SHOP — Mini App giao diện mới (nối API cũ)
 
-Bản này thay `bot.py` + `index.html` của repo đang chạy trên Railway.
-Không đổi database schema cũ, chỉ **thêm** 2 bảng log (`bank_webhook_raw`, `bank_webhook_events` đã có từ trước).
-
----
-
-## 1. Vì sao trước đây "quét chuyển tiền rồi vẫn không tự cộng tiền"
-
-Code cũ bỏ qua giao dịch mà **không ghi lại gì**, nên nhìn vào không biết tắc ở đâu. Có 5 chỗ nó nuốt im lặng:
-
-| # | Chỗ nuốt | Code cũ | Bản vá |
-|---|---|---|---|
-| 1 | Chỉ nhận header `signature` | thiếu/sai → 401 | nhận `signature`, `x-api-key`, `x-signature`, `apikey`, `authorization: Bearer ...`, query `?key=`, field trong body |
-| 2 | `payload.status` phải đúng `"success"` | khác → 400, không xử lý | không bắt buộc field này |
-| 3 | Nội dung CK phải đúng `SEVQR<uid>NAP<deposit_id>` | khác → `matched:false`, im lặng | nhận **cả** `SEVQR<uid>NAP<id>` **và** `NAP<uid>`; có đơn pending cùng số tiền thì duyệt đơn đó, không có thì tạo đơn approved rồi cộng |
-| 4 | Số tiền phải là `\d+(\.0+)?` | `100000.00`, `100.000` → bỏ | parse được `100000`, `100000.00`, `100.000`, `50,000` |
-| 5 | Body phải đúng shape | `{data:{...}}`, list, 1 giao dịch lẻ → bỏ | nhận list / `transactions` / `data` / `items` / `results` / object lẻ |
-
-Ngoài ra bản vá chặn cộng trùng theo `transactionID` và ghi log mọi request vào `bank_webhook_raw`.
+Bản này giữ nguyên các chức năng shop hiện có và cập nhật phần nạp tiền: QR riêng theo từng đơn + Webhook Thuê API Bank để tự đối soát và cộng số dư khi giao dịch khớp.
 
 ---
 
-## 2. Cách deploy
+## 1. File trong gói
 
-1. Giải nén, chép `bot.py` + `index.html` đè lên repo (giữ nguyên `requirements.txt`, `Procfile`, `railway.toml`).
-2. Railway → **Redeploy** (Deploy latest commit hoặc Restart).
-3. Railway → Variables, kiểm tra:
-
-```
-THUE_API_BANK_WEBHOOK_SECRET = <API KEY ở mục Webhooks bên Thuê API Bank>
-QR_BANK   = BIDV
-QR_ACCOUNT= 8951190320
-QR_HOLDER = BACH CONG HIEU HUY
-QR_MEMO_PREFIX = NAP
-```
-
-> Dán key bằng tay, **không copy kèm dấu cách / xuống dòng**. Nếu Railway còn `QR_BANK=VietinBank` hay `QR_ACCOUNT=106888702650` thì code tự map sang BIDV, nhưng tốt nhất sửa lại cho đúng.
-
-4. Bên Thuê API Bank → Webhooks: URL `https://botshop-production-fa768923.up.railway.app/webhook/thueapibank`, chọn kết nối BIDV.
-
----
-
-## 3. Kiểm tra sau khi deploy
-
-**a) Endpoint sống + secret đã nạp chưa:**
-
-```
-GET https://botshop-production-fa768923.up.railway.app/webhook/thueapibank
-```
-
-Bản cũ trả: `{"status":true,"service":"thueapibank-webhook","method":"POST"}`
-Bản vá trả **thêm**: `secret_configured`, `memo_example`, `webhook_requests_seen`, `last_request_at`.
-→ Nếu **không** thấy mấy field đó nghĩa là **chưa deploy đúng bản vá**.
-
-**b) Bấm "Đẩy webhook đã chọn" bên Thuê API Bank, rồi mở:**
-
-```
-https://botshop-production-fa768923.up.railway.app/webhook/thueapibank/diag?key=API_KEY_CUA_MAY
-```
-
-(đường `/webhook/thueapibank/debug?key=...` cũng chạy, hai đường giống nhau)
-
-Trả về:
-
-- `raw_requests` — 20 request gần nhất: header (đã lọc `authorization`/`cookie`), body nguyên văn, `note`
-- `matched_transactions` — các `transactionID` đã xử lý
-- `open_deposits` — đơn đang chờ
-
-Đọc `note` là biết tắc ở đâu:
-
-| note | Nghĩa |
+| File | Ghi chú |
 |---|---|
-| `bad_signature` | key gửi lên không khớp env |
-| `missing_secret` | env `THUE_API_BANK_WEBHOOK_SECRET` rỗng |
-| `no_transactions` | body hợp lệ nhưng không có giao dịch nào |
-| `invalid_json` | body không phải JSON |
-| `tx ... memo_no_match` | có tiền vào nhưng nội dung CK không có `NAP<id>` |
+| `bot.py` | **Bản gốc, không sửa** (API, webhook, admin bot Telegram đều giữ nguyên) |
+| `index.html` | Giao diện Mini App mới + lớp adapter nối API cũ + trang Admin trong Mini App |
+| `requirements.txt`, `env.example`, `Procfile`, `railway.toml` | Như cũ |
 
-**c) Sai chữ ký thì response 401 có gợi ý (không lộ key):**
+Deploy y như trước: `pip install -r requirements.txt` → điền `.env` → `python bot.py`.
+`index.html` phải nằm **cùng thư mục** với `bot.py` (bot tự serve ở route `/`).
 
-```json
-{"detail":{"error":"Invalid signature","signature_header_received":"signature",
- "received_length":32,"expected_length":33,"hint":"..."}}
+---
+
+## 2. Đã nối với API cũ
+
+| Chức năng trong Mini App | API cũ được gọi |
+|---|---|
+| Tải dữ liệu đầu trang | `GET /api/me` + `GET /api/catalog` |
+| Mua hàng (trừ số dư + gửi key qua Telegram) | `POST /api/purchases` |
+| Mã giảm giá | `POST /api/vouchers/validate` |
+| Nạp tiền (QR + nút "đã chuyển khoản") | `POST /api/deposits`, `POST /api/deposits/{id}/submitted`, `POST /api/deposits/{id}/cancel`, `GET /api/deposits/active` |
+| Trang Admin trong Mini App | `GET /api/admin/overview`, `POST /api/admin/action` |
+
+Danh mục, sản phẩm, gói thời hạn, giá, tồn kho, ảnh danh mục đều đọc trực tiếp từ database
+của bot → **sửa ở đâu cũng đồng bộ ngay**, không có dữ liệu trùng.
+
+---
+
+## 3. QR nạp tiền: mã riêng cho từng đơn
+
+- Nội dung chuyển khoản cố định của mỗi khách: **`NAP<ID Telegram>`** (VD: `NAP888888`) — mỗi người dùng có nội dung riêng, tự sinh theo Telegram User ID.
+- QR lấy đúng **bank / số tài khoản / chủ tài khoản** mà server trả về (không hardcode, không sửa backend).
+- Số tiền trên QR = số tiền khách nhập (giữ nguyên, không bị reset khi refresh).
+- Nút **"TÔI ĐÃ CHUYỂN KHOẢN — KIỂM TRA NGAY"** vẫn gửi yêu cầu cho Admin để dự phòng; nếu Webhook nhận giao dịch khớp trước thì đơn được tự duyệt, nút duyệt tay sẽ không cộng trùng.
+
+> Webhook Thuê API Bank nhận `POST /webhook/thueapibank`, xác thực header `signature`, đọc `transactions[]` (`type`, `transactionID`, `amount`, `description`) và chỉ tự cộng cho giao dịch `IN` có nội dung đúng `NAP<ID Telegram>`. Hệ thống đối chiếu đúng người dùng + số tiền thực nhận, cộng đúng số tiền vào số dư, ghi lịch sử nạp và chống cộng trùng bằng `transactionID`. Giao dịch `OUT` hoặc nội dung không hợp lệ bị bỏ qua.
+
+---
+
+## 4. Trang Admin trong Mini App
+
+Vào: **Cá Nhân → "MỞ BẢNG QUẢN TRỊ"** (hoặc menu ☰ → Quản Trị Shop). Chỉ tài khoản trong `ADMIN_IDS` thấy.
+
+| Tab | Chức năng |
+|---|---|
+| **Tổng quan** | Thống kê user / tổng nạp / số dư · bật-tắt bảo trì |
+| **Danh mục & Sản phẩm** | Thêm/sửa/xóa danh mục, thêm sản phẩm, thêm gói thời hạn, đổi tên gói, sửa giá, sửa giá sell, dừng bán/bán lại, gán ID Shopyuri |
+| **Kho Key** | Xem tồn kho từng gói, dán nhiều key 1 lúc → thêm vào kho + bot tự thông báo khách |
+| **Người dùng** | Tìm theo ID/username, khóa/mở khóa, cấp quyền Seller, cộng/trừ số dư, xem lịch sử mua & nạp |
+| **Ảnh & Hiển thị** | Upload **logo màn hình chờ** + **ảnh từng danh mục** (ảnh nén sẵn, lưu DB, mọi khách đều thấy) |
+| **Công cụ** | Gửi thông báo toàn bộ khách · tạo mã giảm giá · bật/tắt bảo trì |
+
+---
+
+## 5. Ẩn những tab backend cũ không có API
+
+Các mục này không có endpoint trong `bot.py` nên đã ẩn cho gọn (không báo lỗi):
+`Top Nạp`, `Feedback`, `Nạp thẻ`, `Reset Key`, khu `Get Key`, `API Seller`.
+
+Muốn bật lại thì sửa `SY_FEATURES` ở đầu khối adapter trong `index.html`
+(và phải bổ sung API tương ứng ở backend).
+
+---
+
+## 6. Đổi tên shop
+
+Mở `index.html`, tìm dòng:
+
+```js
+const SY_SHOP_NAME = 'JINNY SHOP';
+const SY_TAGLINE   = 'Key bản quyền • Acc VIP • Giao tự động 24/7';
 ```
 
-`received_length` khác `expected_length` → key dán thừa/thiếu ký tự.
+Sửa 2 dòng đó là đổi tên hiển thị (màn hình chờ + header + tiêu đề trình duyệt).
 
 ---
 
-## 4. Nội dung chuyển khoản
+## 7. Kiểm tra nhanh sau khi deploy
 
-- Đơn tạo từ Mini App: nội dung `NAP<Telegram user id>` (ví dụ `NAP7538006195`)
-- Bản cũ để lại `SEVQR<uid>NAP<deposit_id>` vẫn khớp được (đúng số tiền + đúng nội dung thì duyệt đơn đó)
-- Giao dịch `type = OUT` (tiền ra) bị bỏ qua
+1. Mở Mini App từ bot → màn hình chờ hiện logo (nếu đã upload) → vào trang chủ thấy danh mục + giá.
+2. Mua thử 1 key → số dư trừ đúng, key hiện ngay + bot nhắn Telegram.
+3. Vào Nạp tiền → nhập 20.000 → QR hiện số tiền + nội dung `NAP<ID>` → bấm nút kiểm tra → Admin nhận tin nhắn duyệt.
+4. Vào Cá Nhân → mở bảng quản trị → thêm key / sửa giá thử → quay ra trang chủ thấy đổi ngay.
+
+
+## 8. Cấu hình Thuê API Bank
+
+1. Trong Railway Variables (hoặc `.env`), thêm `THUE_API_BANK_WEBHOOK_SECRET` bằng API KEY tại mục Webhooks của Thuê API Bank. Đây là API KEY dùng cho header `signature`, không phải Token API đọc lịch sử giao dịch.
+2. Đặt `BANK_AUTO_APPROVE_DELAY=0` (hoặc 1–60 giây nếu cần độ trễ).
+3. Đăng ký URL webhook: `https://TEN-MIEN-CUA-BAN/webhook/thueapibank`.
+4. Chọn đúng kết nối BIDV OpenAPI và gửi kiểm thử. Endpoint nhận `POST`; mở URL bằng trình duyệt sẽ trả trạng thái kiểm tra GET, không thực hiện cộng tiền.
+5. Cấu hình tài khoản nhận QR bằng `QR_BANK` (mặc định `BIDV`), `QR_ACCOUNT` (mặc định `8951190320`), `QR_HOLDER` (mặc định `BACH CONG HIEU HUY`); QR sẽ tự chứa số tiền và nội dung riêng `NAP<ID Telegram>` của từng người dùng.
+
+Webhook chỉ tự cộng giao dịch `type=IN`, có `transactionID`, nội dung đúng `NAP<ID Telegram>`; giao dịch OUT, sai nội dung hoặc đã xử lý sẽ không cộng tiền. Không chia sẻ Token API hay API KEY trong ảnh/log công khai.
 
 ---
 
-## 5. Đã kiểm tra / chưa kiểm tra
+## 9. Nếu chuyển tiền rồi mà KHÔNG tự cộng (bản vá webhook)
 
-- Đã: `python -m py_compile bot.py` pass (không lỗi cú pháp).
-- Chưa: chưa chạy được với Postgres + secret thật trên Railway (không có quyền vào project đó).
-  Sau khi deploy, gửi 1 giao dịch thật rồi xem `/diag` là xác nhận được ngay.
+Bản `bot.py` này đã được vá để **không im lặng nữa**: mọi lần Thuê API Bank gọi vào đều được lưu vào bảng `bank_webhook_raw`, kèm lý do khớp/không khớp.
+
+Kiểm tra theo đúng thứ tự sau:
+
+1. **Endpoint có sống không** — mở `https://TEN-MIEN/webhook/thueapibank` trên trình duyệt.
+   Phải thấy `"status": true`, `"secret_configured": true` và `"webhook_requests_seen"`.
+   - `webhook_requests_seen = 0` → webhook **chưa từng gọi tới**: URL đăng ký sai (domain Railway đổi), hoặc chưa bấm "Đẩy webhook" / chưa bật nhận biến động ở trang Thuê API Bank.
+   - `secret_configured: false` → chưa set `THUE_API_BANK_WEBHOOK_SECRET` trong Railway Variables.
+2. **Xem lý do từng lần gọi** — mở `https://TEN-MIEN/webhook/thueapibank/debug?key=API_KEY_CUA_BAN` (đúng API KEY ở mục Webhooks).
+   - `note = bad_signature` → API KEY trong biến môi trường khác API KEY trên trang Webhooks.
+   - `note = no_transactions` → body gửi tới không có giao dịch (chọn sai giao dịch hoặc sai kết nối ngân hàng).
+   - `note = tx ... memo_no_match` → có tiền vào nhưng nội dung CK không đúng `NAP<ID>`, bot nhắn Telegram cho admin.
+3. **Nội dung CK phải là `NAP<ID Telegram>`** — khách quét QR là tự điền; nếu khách tự gõ thì phải đúng, không thêm bớt.
+4. **Số tiền**: bản vá đọc được cả `50000`, `50,000`, `50.000`, `50000.00`.
+5. **Chống cộng trùng**: cùng `transactionID` chỉ cộng 1 lần — đẩy lại webhook cũ sẽ báo `duplicate`, không cộng 2 lần.
+
+Nếu webhook sống, đúng key, đúng nội dung mà ví vẫn không tăng → xem bảng `deposits` và `bank_webhook_events` trong DB: giao dịch đã vào `bank_webhook_events` chưa. Chưa có = request chưa tới server.
