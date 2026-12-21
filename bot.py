@@ -9,7 +9,7 @@ import hashlib
 import time
 import threading
 import secrets
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, quote
 import urllib.request
 import requests
 import urllib.error
@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 import uvicorn
 import psycopg
 from psycopg.rows import dict_row
@@ -66,7 +66,7 @@ telegram_application = None
 @web_app.middleware('http')
 async def disable_api_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith('/api/'):
+    if request.url.path.startswith('/api/') and not request.url.path.startswith('/api/avatar') and request.url.path != '/api/bot-avatar':
         response.headers['Cache-Control'] = 'private, no-store, no-cache, max-age=0, must-revalidate'
         response.headers['Pragma'] = 'no-cache'
         response.headers['Expires'] = '0'
@@ -2085,6 +2085,134 @@ def _get_bot_avatar_url():
     return url
 
 
+_AVATAR_BYTES_CACHE = {}
+_AVATAR_MISS_CACHE = {}
+_BOT_AVATAR_BYTES_CACHE = {}
+_BOT_ME_CACHE = {'id': 0, 'username': '', 'ts': 0.0}
+
+
+def _download_remote_image(url, timeout=12):
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read()
+        ctype = resp.headers.get('Content-Type') or 'image/jpeg'
+    if len(data) < 100:
+        raise ValueError('empty image')
+    return data, ctype
+
+
+def _tg_api_image_bytes(user_id):
+    photos = _telegram_http('getUserProfilePhotos', {'user_id': int(user_id), 'limit': 1})
+    groups = (photos or {}).get('photos') or []
+    if not groups or not groups[0]:
+        return None
+    file_id = groups[0][-1].get('file_id')
+    if not file_id:
+        return None
+    fi = _telegram_http('getFile', {'file_id': file_id})
+    fp = (fi or {}).get('file_path') or ''
+    if not fp:
+        return None
+    return _download_remote_image('https://api.telegram.org/file/bot' + BOT_TOKEN + '/' + fp)
+
+
+def _avatar_bytes_for_user(user_id):
+    key = int(user_id)
+    now_ts = time.time()
+    hit = _AVATAR_BYTES_CACHE.get(key)
+    if hit and now_ts - hit[2] < 3600:
+        return hit[0], hit[1]
+    miss_ts = _AVATAR_MISS_CACHE.get(key, 0)
+    if miss_ts and now_ts - miss_ts < 600:
+        return None
+    res = None
+    try:
+        res = _tg_api_image_bytes(key)
+    except Exception:
+        res = None
+    if res:
+        _AVATAR_BYTES_CACHE[key] = (res[0], res[1], now_ts)
+        if len(_AVATAR_BYTES_CACHE) > 800:
+            _AVATAR_BYTES_CACHE.clear()
+        return res
+    _AVATAR_MISS_CACHE[key] = now_ts
+    if len(_AVATAR_MISS_CACHE) > 2000:
+        _AVATAR_MISS_CACHE.clear()
+    return None
+
+
+@web_app.get('/api/avatar/{user_id}')
+def api_user_avatar(user_id: int):
+    res = _avatar_bytes_for_user(user_id)
+    if not res:
+        raise HTTPException(status_code=404, detail='avatar not found')
+    data, ctype = res
+    return Response(content=data, media_type=ctype, headers={'Cache-Control': 'private, max-age=900'})
+
+
+def _get_bot_me():
+    cache = _BOT_ME_CACHE
+    if cache['id'] and time.time() - cache['ts'] < 3600:
+        return cache
+    try:
+        me = _telegram_http('getMe', {}) or {}
+        cache['id'] = int(me.get('id') or 0)
+        cache['username'] = str(me.get('username') or '').strip().lstrip('@')
+        cache['ts'] = time.time()
+    except Exception:
+        log.exception('getMe failed while resolving bot avatar')
+    return cache
+
+
+def _bot_avatar_bytes():
+    cache = _BOT_AVATAR_BYTES_CACHE
+    if cache.get('data') and time.time() - cache.get('ts', 0) < 6 * 3600:
+        return cache['data'], cache.get('ctype', 'image/jpeg')
+    data = None
+    ctype = 'image/jpeg'
+    try:
+        info = _get_bot_me()
+        if info['id']:
+            res = _tg_api_image_bytes(info['id'])
+            if res:
+                data, ctype = res
+    except Exception:
+        log.exception('bot avatar via bot api failed')
+    if not data:
+        try:
+            info = _get_bot_me()
+            username = info.get('username') or ''
+            if username:
+                try:
+                    req = urllib.request.Request('https://t.me/' + username, headers={'User-Agent': 'Mozilla/5.0'})
+                    with urllib.request.urlopen(req, timeout=8) as resp:
+                        page = resp.read().decode('utf-8', errors='replace')
+                    m = re.search(r'property="og:image"\s+content="([^"]+)"', page)
+                    if m:
+                        data, ctype = _download_remote_image(m.group(1))
+                except Exception:
+                    pass
+            if not data and username:
+                try:
+                    data, ctype = _download_remote_image('https://t.me/i/userpic/320/' + quote(username) + '.jpg')
+                except Exception:
+                    pass
+        except Exception:
+            log.exception('bot avatar via t.me failed')
+    if data:
+        cache.update({'data': data, 'ctype': ctype, 'ts': time.time()})
+        return data, ctype
+    return None, ctype
+
+
+@web_app.get('/api/bot-avatar')
+def api_bot_avatar():
+    data, ctype = _bot_avatar_bytes()
+    if not data:
+        raise HTTPException(status_code=404, detail='bot avatar not found')
+    return Response(content=data, media_type=ctype, headers={'Cache-Control': 'private, max-age=900'})
+
+
 @web_app.get('/api/me')
 def api_me(request: Request):
     user = _mini_user(request)
@@ -2098,7 +2226,7 @@ def api_me(request: Request):
     return {'user_id': user['id'], 'balance': int(u['balance']), 'is_admin': user['id'] in ADMIN_IDS,
             'is_locked': bool(u['is_locked']), 'is_seller': bool(u['is_seller']),
             'ff_app_icon': icon_row['setting_value'] if icon_row else '',
-            'bot_avatar': _get_bot_avatar_url(),
+            'bot_avatar': _BOT_AVATAR_CACHE.get('url') or '',
             'bank': {'bank': QR_BANK, 'acc': QR_ACCOUNT, 'holder': QR_HOLDER},
             'total_deposit': int(total_deposit), 'total_spent': int(total_spent),
             'deposits': deposits, 'purchases': purchases}

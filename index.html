@@ -16000,7 +16000,7 @@ body.gk-light-mode .inv-pkg-badge {
       <div class="ls-avatar-wrap">
         <div class="ls-avatar-orbit"></div>
         <div class="ls-avatar-ring"></div>
-        <div class="ls-avatar-box" id="lsEntCrestBox"><img src="" alt="Logo" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;"></div>
+        <div class="ls-avatar-box" id="lsEntCrestBox"><img src="/api/bot-avatar" alt="" onerror="_handleBrandLogoError(this);" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;"></div>
         <div class="ls-verified-seal" title="Đã xác thực">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" style="width:12px!important;height:12px!important;display:block!important;">
             <polyline points="20 6 9 17 4 12"></polyline>
@@ -17503,6 +17503,22 @@ buyKey(1);</code></pre>
       parent.appendChild(sp);
     }
 
+    function _handleBrandLogoError(imgEl) {
+      if (!imgEl || imgEl.getAttribute('data-logo-fb') === '1') return;
+      imgEl.setAttribute('data-logo-fb', '1');
+      imgEl.onerror = null;
+      const s = (STATE && STATE.settings) || {};
+      const ch = firstGrapheme(s.shop_name || 'J');
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+        + '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        + '<stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#4f46e5"/>'
+        + '</linearGradient></defs>'
+        + '<circle cx="60" cy="60" r="60" fill="url(#g)"/>'
+        + '<text x="60" y="80" font-size="60" font-weight="800" font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="#ffffff">' + ch + '</text>'
+        + '</svg>';
+      imgEl.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
     function showToast(msg, type = 'info') {
       const wrap = document.getElementById('toastWrap');
       if (!wrap) return;
@@ -18155,7 +18171,7 @@ buyKey(1);</code></pre>
         if (crest) {
           const existingImg = crest.querySelector('img');
           if (!existingImg || existingImg.getAttribute('src') !== s.sf_loading_avatar) {
-            crest.innerHTML = `<img src="${escHtml(s.sf_loading_avatar)}" alt="Logo" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">`;
+            crest.innerHTML = `<img src="${escHtml(s.sf_loading_avatar)}" alt="" onerror="_handleBrandLogoError(this);" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">`;
           }
         }
       }
@@ -18332,7 +18348,7 @@ buyKey(1);</code></pre>
 
         const firstChar = firstGrapheme(name);
         // Luôn hiển thị Avatar Telegram của chính khách hàng ở Header, Drawer và trang Tài Khoản (Avatar Shop chỉ hiển thị ở màn hình Loading)
-        const userAvaSrc = `data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSI4LjYiIHI9IjMuOCIgZmlsbD0iIzM4M2Q1NiIvPjxwYXRoIGQ9Ik00LjIgMjFjMC40LTMuOSAzLjYtNi4yIDcuOC02LjJzNy40IDIuMyA3LjggNi4yeiIgZmlsbD0iIzM4M2Q1NiIvPjwvc3ZnPg==`;
+        const userAvaSrc = u.photo_url || ((u.tg_id || u.id) ? ('/api/avatar/' + encodeURIComponent(u.tg_id || u.id)) : `data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSI4LjYiIHI9IjMuOCIgZmlsbD0iIzM4M2Q1NiIvPjxwYXRoIGQ9Ik00LjIgMjFjMC40LTMuOSAzLjYtNi4yIDcuOC02LjJzNy40IDIuMyA3LjggNi4yeiIgZmlsbD0iIzM4M2Q1NiIvPjwvc3ZnPg==`);
 
         const setAvatarBox = (el, srcUrl, fallbackFontSize) => {
           if (!el) return;
@@ -19882,7 +19898,7 @@ buyKey(1);</code></pre>
         const isTop3 = rank <= 3;
         const dispName = item.full_name || item.username || ('ID ' + item.tg_id);
         const firstCh = firstGrapheme(dispName);
-        const avaUrl = `data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSI4LjYiIHI9IjMuOCIgZmlsbD0iIzM4M2Q1NiIvPjxwYXRoIGQ9Ik00LjIgMjFjMC40LTMuOSAzLjYtNi4yIDcuOC02LjJzNy40IDIuMyA3LjggNi4yeiIgZmlsbD0iIzM4M2Q1NiIvPjwvc3ZnPg==`;
+        const avaUrl = item.photo_url || (item.tg_id ? ('/api/avatar/' + encodeURIComponent(item.tg_id)) : `data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGNpcmNsZSBjeD0iMTIiIGN5PSI4LjYiIHI9IjMuOCIgZmlsbD0iIzM4M2Q1NiIvPjxwYXRoIGQ9Ik00LjIgMjFjMC40LTMuOSAzLjYtNi4yIDcuOC02LjJzNy40IDIuMyA3LjggNi4yeiIgZmlsbD0iIzM4M2Q1NiIvPjwvc3ZnPg==`);
 
         return `
           <article class="shinobi-rank-card ${isTop3 ? 'is-top3-card' : ''} rank-card-${rank}"
@@ -21348,7 +21364,8 @@ buyKey(1);</code></pre>
       return {
         id: u.id || 0,
         username: u.username || '',
-        full_name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim()
+        full_name: [u.first_name, u.last_name].filter(Boolean).join(' ').trim(),
+        photo_url: u.photo_url || ''
       };
     } catch (e) { return { id: 0, username: '', full_name: '' }; }
   })();
@@ -21519,7 +21536,7 @@ buyKey(1);</code></pre>
         tg_id: uid,
         username: tgUser.username,
         full_name: tgUser.full_name || ('ID ' + uid),
-        photo_url: SY_AVATAR,
+        photo_url: tgUser.photo_url || (uid ? ('/api/avatar/' + encodeURIComponent(uid)) : SY_AVATAR),
         balance: money(me.balance),
         total_deposit: money(me.total_deposit),
         real_deposit: money(me.total_deposit),
@@ -21555,7 +21572,7 @@ buyKey(1);</code></pre>
         maintenance_title: 'HỆ THỐNG ĐANG BẢO TRÌ',
         maintenance_eta: '',
         maintenance_message: 'Shop đang nâng cấp hệ thống, vui lòng quay lại sau ít phút!',
-        sf_loading_avatar: me.ff_app_icon || me.bot_avatar || '',
+        sf_loading_avatar: me.ff_app_icon || '/api/bot-avatar',
         sf_header_avatar_mode: 'user',
         sf_loading_title: SY_SHOP_NAME,
         sf_loading_sub: SY_TAGLINE,
