@@ -290,6 +290,8 @@ def init_db():
         "ALTER TABLE deposits ADD COLUMN IF NOT EXISTS bank_transaction_id TEXT",
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_deposits_bank_transaction ON deposits(bank_transaction_id) WHERE bank_transaction_id IS NOT NULL",
         "CREATE TABLE IF NOT EXISTS bank_webhook_events (transaction_id TEXT PRIMARY KEY, deposit_id BIGINT, received_at TEXT NOT NULL, payload JSONB)",
+        "CREATE TABLE IF NOT EXISTS bank_webhook_raw (id BIGSERIAL PRIMARY KEY, received_at TEXT NOT NULL, note TEXT, headers JSONB, body TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_bank_webhook_raw_id ON bank_webhook_raw(id DESC)",
         "CREATE TABLE IF NOT EXISTS discount_coupons (id BIGSERIAL PRIMARY KEY, code CHAR(5) UNIQUE NOT NULL, discount_percent INTEGER NOT NULL CHECK(discount_percent BETWEEN 1 AND 90), max_uses INTEGER NOT NULL CHECK(max_uses > 0), used_count INTEGER NOT NULL DEFAULT 0, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, created_at TEXT NOT NULL)",
     ]
     with db() as con:
@@ -2401,121 +2403,321 @@ async def api_purchase(request: Request):
             'quantity':qty,'discount':discount,'guide_url':guide_url,'message':'Mua hàng thành công.'}
 
 
+# ---------- Thuê API Bank webhook: chuẩn hoá dữ liệu + log để soi lỗi ----------
+_TX_ID_KEYS = ('transactionID', 'transactionId', 'transaction_id', 'referenceCode', 'refNo', 'transId', 'id')
+_TX_AMOUNT_KEYS = ('amount', 'transferAmount', 'amountIn', 'creditAmount', 'value', 'money')
+_TX_DESC_KEYS = ('description', 'content', 'transactionContent', 'transferContent', 'memo', 'note', 'remark', 'comment', 'message')
+_TX_TYPE_KEYS = ('type', 'transactionType', 'direction', 'transferType', 'creditDebit')
+_SIG_HEADERS = ('signature', 'x-api-key', 'x-signature', 'apikey', 'api-key', 'authorization')
+
+
+def _tx_field(item, keys):
+    """Lấy field đầu tiên có giá trị, không phân biệt hoa/thường."""
+    if not isinstance(item, dict):
+        return None
+    for key in keys:
+        value = item.get(key)
+        if value not in (None, ''):
+            return value
+    lowered = {str(k).lower(): v for k, v in item.items()}
+    for key in keys:
+        value = lowered.get(key.lower())
+        if value not in (None, ''):
+            return value
+    return None
+
+
+def _parse_bank_amount(raw):
+    """'50000' | '50,000' | '50.000' | '50000.00' | 50000  ->  50000. Lỗi -> 0."""
+    if raw is None or isinstance(raw, bool):
+        return 0
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    cleaned = re.sub(r'[^0-9.,]', '', str(raw).strip())
+    if not cleaned:
+        return 0
+    if re.fullmatch(r'\d{1,3}(?:[.,]\d{3})+', cleaned):
+        cleaned = re.sub(r'[.,]', '', cleaned)   # 50.000 / 50,000 = phân cách nghìn
+    else:
+        cleaned = cleaned.replace(',', '')
+    try:
+        return int(float(cleaned))
+    except ValueError:
+        return 0
+
+
+def _tx_direction(raw):
+    value = str(raw or '').strip().upper()
+    if value in ('', 'IN', 'INCOMING', 'CREDIT', 'CREDITED', 'RECEIVE', 'RECEIVED',
+                 'C', '+', '+1', '1', 'VAO'):
+        return 'IN'
+    if value in ('OUT', 'OUTGOING', 'DEBIT', 'DEBITED', 'SEND', 'SENT', 'D', '-', '-1', '2', 'RA'):
+        return 'OUT'
+    return 'UNKNOWN'
+
+
+def _normalize_memo(text):
+    return re.sub(r'[\s._-]+', '', str(text or '').upper())
+
+
+def _match_bank_memo(content):
+    """Nội dung CK -> (uid, legacy_match). Không khớp -> (None, None)."""
+    text = re.sub(r'\s+', ' ', str(content or '').upper())
+    legacy = re.search(r'SEVQR\s*(\d+)\s*NAP\s*(\d+)', text)
+    if legacy:
+        return int(legacy.group(1)), legacy
+    current = re.search(r'(?<![A-Z0-9])NAP[\s._-]*(\d+)(?![0-9])', text)
+    if current:
+        return int(current.group(1)), None
+    return None, None
+
+
+def _extract_bank_transactions(payload):
+    """Chấp nhận nhiều kiểu body: list, {transactions:[...]}, {data:{...}}, 1 giao dịch lẻ."""
+    if isinstance(payload, list):
+        return [x for x in payload if isinstance(x, dict)]
+    if not isinstance(payload, dict):
+        return []
+    for key in ('transactions', 'transaction', 'data', 'items', 'results', 'result', 'records'):
+        value = payload.get(key)
+        if isinstance(value, list):
+            found = [x for x in value if isinstance(x, dict)]
+            if found:
+                return found
+        elif isinstance(value, dict):
+            found = _extract_bank_transactions(value)
+            if found:
+                return found
+    if _tx_field(payload, _TX_ID_KEYS) is not None or _tx_field(payload, _TX_AMOUNT_KEYS) is not None:
+        return [payload]
+    return []
+
+
+def _webhook_signature(request, payload):
+    for header in _SIG_HEADERS:
+        value = request.headers.get(header) or request.headers.get(header.replace('-', '_'))
+        if value:
+            value = value.strip()
+            if value.lower().startswith('bearer '):
+                value = value[7:].strip()
+            return value
+    for param in ('signature', 'key', 'api_key', 'apikey'):
+        value = request.query_params.get(param)
+        if value:
+            return value.strip()
+    if isinstance(payload, dict):
+        for field in ('signature', 'apiKey', 'api_key', 'key', 'token'):
+            value = payload.get(field)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ''
+
+
+def _log_bank_raw(headers, body_text, note):
+    """Lưu mọi lần webhook gọi vào, kể cả sai chữ ký / body lạ, để soi lại sau."""
+    try:
+        safe_headers = {str(k): str(v)[:500] for k, v in dict(headers).items()
+                        if str(k).lower() not in ('authorization', 'cookie')}
+        with db() as con:
+            con.execute(
+                'INSERT INTO bank_webhook_raw(received_at,note,headers,body) VALUES(?,?,?::jsonb,?)',
+                (now(), note, json.dumps(safe_headers, ensure_ascii=False), body_text[:20000]),
+            )
+    except Exception:
+        log.exception('Could not persist raw bank webhook event')
+
+
+async def _notify_bank_unmatched(txid, amount, content, reason):
+    text = (
+        '⚠️ CÓ TIỀN VÀO NHƯNG CHƯA CỘNG\n'
+        f'Lý do: {reason}\n'
+        f'Mã GD: {txid}\n'
+        f'Số tiền: {amount:,}đ\n'
+        f'Nội dung: {content or "(trống)"}\n'
+        f'Nội dung đúng phải là {QR_MEMO_PREFIX}<ID Telegram>. Kiểm tra rồi cộng tay nếu đúng.'
+    )
+    for aid in ADMIN_IDS:
+        try:
+            await asyncio.to_thread(_telegram_http, 'sendMessage', {'chat_id': aid, 'text': text})
+        except Exception:
+            log.exception('Could not notify admin about unmatched bank transaction %s', txid)
+
+
 @web_app.get('/webhook/thueapibank')
 async def thueapibank_webhook_health():
-    # GET is only a browser/endpoint health check. Actual bank events must use POST.
-    return {'status': True, 'service': 'thueapibank-webhook', 'method': 'POST'}
+    # GET chỉ để kiểm tra endpoint sống. Tiền chỉ cộng qua POST.
+    try:
+        with db() as con:
+            row = con.execute('SELECT COUNT(*) AS n, MAX(received_at) AS last FROM bank_webhook_raw').fetchone()
+        seen, last = int(row['n'] or 0), row['last']
+    except Exception:
+        seen, last = None, None
+    return {
+        'status': True, 'service': 'thueapibank-webhook', 'method': 'POST',
+        'secret_configured': bool(THUE_API_BANK_WEBHOOK_SECRET),
+        'memo_example': f'{QR_MEMO_PREFIX}<ID_TELEGRAM>',
+        'webhook_requests_seen': seen, 'last_request_at': last,
+    }
+
+
+@web_app.get('/webhook/thueapibank/debug')
+async def thueapibank_debug(key: str = ''):
+    expected = THUE_API_BANK_WEBHOOK_SECRET
+    if not expected or not key or not hmac.compare_digest(key.strip(), expected):
+        raise HTTPException(status_code=403, detail='Forbidden')
+    with db() as con:
+        raws = con.execute(
+            'SELECT id,received_at,note,body FROM bank_webhook_raw ORDER BY id DESC LIMIT 10'
+        ).fetchall()
+        events = con.execute(
+            'SELECT transaction_id,deposit_id,received_at FROM bank_webhook_events ORDER BY received_at DESC LIMIT 10'
+        ).fetchall()
+        open_deposits = con.execute(
+            "SELECT id,user_id,amount,status,note,created_at FROM deposits "
+            "WHERE status IN ('pending','submitted') ORDER BY id DESC LIMIT 10"
+        ).fetchall()
+    return {'raw_requests': raws, 'matched_transactions': events, 'open_deposits': open_deposits}
+
+
+@web_app.get('/webhook/thueapibank/diag')
+async def thueapibank_diag(key: str = ''):
+    return await thueapibank_debug(key)
 
 
 @web_app.post('/webhook/thueapibank')
 async def thueapibank_webhook(request: Request):
-    if not THUE_API_BANK_WEBHOOK_SECRET:
-        raise HTTPException(status_code=503, detail='Webhook signature secret is not configured.')
-
-    # Thuê API Bank sends its API KEY directly in the `signature` header.
-    actual = request.headers.get('signature', '').strip()
-    if not actual or not hmac.compare_digest(actual, THUE_API_BANK_WEBHOOK_SECRET):
-        raise HTTPException(status_code=401, detail='Invalid signature')
-
+    raw_body = (await request.body()).decode('utf-8', 'replace')
     try:
-        payload = await request.json()
+        payload = json.loads(raw_body) if raw_body.strip() else None
     except Exception:
-        raise HTTPException(status_code=400, detail='Invalid JSON')
-    if not isinstance(payload, dict) or payload.get('status') != 'success':
-        raise HTTPException(status_code=400, detail='Invalid webhook payload')
+        payload = None
 
-    transactions = payload.get('transactions') or []
-    if not isinstance(transactions, list):
-        raise HTTPException(status_code=400, detail='transactions must be an array')
+    signature = _webhook_signature(request, payload)
+    if not THUE_API_BANK_WEBHOOK_SECRET:
+        _log_bank_raw(request.headers, raw_body, 'missing_secret')
+        raise HTTPException(status_code=503, detail='Webhook signature secret is not configured.')
+    if not signature or not hmac.compare_digest(signature, THUE_API_BANK_WEBHOOK_SECRET):
+        _log_bank_raw(request.headers, raw_body, 'bad_signature')
+        # Gợi ý soi lỗi, KHÔNG lộ secret: header nào tới, dài bao nhiêu ký tự.
+        received_header = ''
+        for _h in _SIG_HEADERS:
+            if request.headers.get(_h):
+                received_header = _h
+                break
+        raise HTTPException(status_code=401, detail={
+            'error': 'Invalid signature',
+            'signature_header_received': received_header or None,
+            'received_length': len(signature or ''),
+            'expected_length': len(THUE_API_BANK_WEBHOOK_SECRET),
+            'hint': 'Dán đúng API KEY ở mục Webhooks bên Thuê API Bank vào biến THUE_API_BANK_WEBHOOK_SECRET (không thừa dấu cách, không xuống dòng).',
+        })
+
+    if payload is None:
+        _log_bank_raw(request.headers, raw_body, 'invalid_json')
+        raise HTTPException(status_code=400, detail='Invalid JSON')
+
+    transactions = _extract_bank_transactions(payload)
+    if not transactions:
+        _log_bank_raw(request.headers, raw_body, 'no_transactions')
+        return {'status': True, 'msg': 'OK', 'results': [],
+                'note': 'Body hợp lệ nhưng không tìm thấy giao dịch nào.'}
 
     results = []
     for tx in transactions:
-        if not isinstance(tx, dict):
-            continue
-        txid = str(tx.get('transactionID') or '').strip()
-        tx_type = str(tx.get('type') or '').strip().upper()
-        content = str(tx.get('description') or '').strip().upper()
-        try:
-            raw_amount = str(tx.get('amount') or '').strip()
-            if not re.fullmatch(r'\d+(?:\.0+)?', raw_amount):
-                continue
-            amount = int(float(raw_amount))
-        except (TypeError, ValueError):
-            continue
-        if not txid or amount <= 0 or tx_type != 'IN' or not content:
-            continue
+        txid = str(_tx_field(tx, _TX_ID_KEYS) or '').strip()
+        content_raw = str(_tx_field(tx, _TX_DESC_KEYS) or '').strip()
+        content = content_raw.upper()
+        amount = _parse_bank_amount(_tx_field(tx, _TX_AMOUNT_KEYS))
+        direction = _tx_direction(_tx_field(tx, _TX_TYPE_KEYS))
 
-        # Nội dung mới: NAP<ID_NGUOIDUNG> (mã riêng của từng người dùng).
-        # Vẫn đọc được mã cũ SEVQR<ID>NAP<deposit_id> cho các đơn đang chờ
-        # trước khi đổi sang BIDV.
-        legacy_match = re.search(r'SEVQR(\d+)NAP(\d+)', content)
-        new_match = None if legacy_match else re.search(r'(?<![A-Z0-9])NAP(\d+)(?![0-9])', content)
-        if not legacy_match and not new_match:
-            results.append({'transactionID': txid, 'matched': False})
+        if direction == 'OUT':
+            results.append({'transactionID': txid, 'matched': False, 'reason': 'outgoing_transaction'})
             continue
-        uid = int(legacy_match.group(1)) if legacy_match else int(new_match.group(1))
+        if amount <= 0:
+            results.append({'transactionID': txid, 'matched': False, 'reason': 'amount_unreadable'})
+            continue
+        if not txid:
+            txid = 'AUTO-' + hashlib.sha1(f'{content_raw}|{amount}|{now()}'.encode('utf-8')).hexdigest()[:20]
+
+        uid, legacy_match = _match_bank_memo(content)
+        if uid is None:
+            results.append({'transactionID': txid, 'matched': False, 'reason': 'memo_no_match',
+                            'content': content_raw, 'amount': amount})
+            _log_bank_raw(request.headers, raw_body, f'tx {txid} memo_no_match: {content_raw[:200]}')
+            await _notify_bank_unmatched(txid, amount, content_raw, 'nội dung không có NAP<ID>')
+            continue
 
         if BANK_AUTO_APPROVE_DELAY:
             await asyncio.sleep(BANK_AUTO_APPROVE_DELAY)
 
         approved = None
         with db() as con:
-            con.execute('BEGIN')
             user_row = con.execute('SELECT user_id FROM users WHERE user_id=? FOR UPDATE', (uid,)).fetchone()
             if not user_row:
                 con.commit()
-                results.append({'transactionID': txid, 'matched': False})
+                results.append({'transactionID': txid, 'matched': False, 'reason': 'user_not_found', 'uid': uid})
+                await _notify_bank_unmatched(txid, amount, content_raw, f'ID {uid} không có trong hệ thống')
                 continue
 
             if legacy_match:
                 legacy_did = int(legacy_match.group(2))
-                dep = con.execute('SELECT * FROM deposits WHERE id=? AND user_id=? FOR UPDATE', (legacy_did, uid)).fetchone()
-                if not dep or int(dep['amount']) != amount or str(dep['note'] or '').upper() != legacy_match.group(0):
+                dep = con.execute(
+                    'SELECT * FROM deposits WHERE id=? AND user_id=? FOR UPDATE', (legacy_did, uid)
+                ).fetchone()
+                if (not dep or int(dep['amount']) != amount
+                        or _normalize_memo(dep['note']) != _normalize_memo(legacy_match.group(0))):
                     con.commit()
-                    results.append({'transactionID': txid, 'matched': False})
+                    results.append({'transactionID': txid, 'matched': False, 'reason': 'legacy_deposit_mismatch'})
                     continue
                 if dep['status'] not in ('pending', 'submitted'):
                     con.commit()
-                    results.append({'transactionID': txid, 'already_processed': True})
+                    results.append({'transactionID': txid, 'matched': True, 'already_processed': True,
+                                    'reason': f"deposit_{dep['status']}"})
                     continue
             else:
-                # Đối chiếu đúng người dùng theo NAP<ID> và số tiền thực nhận:
-                # ưu tiên đơn đang chờ khớp đúng số tiền, sau đó đơn mới nhất.
+                # Ưu tiên đơn đang chờ khớp đúng số tiền, sau đó đơn mới nhất của user.
                 dep = con.execute(
                     "SELECT * FROM deposits WHERE user_id=? AND status IN ('pending','submitted') "
                     "ORDER BY CASE WHEN amount=? THEN 0 ELSE 1 END, id DESC LIMIT 1 FOR UPDATE",
                     (uid, amount),
                 ).fetchone()
 
-            # Chống cộng tiền trùng: mỗi transactionID chỉ được xử lý một lần.
+            # Chống cộng trùng: mỗi transactionID chỉ xử lý một lần.
             claimed = con.execute(
-                "INSERT INTO bank_webhook_events(transaction_id,deposit_id,received_at,payload) VALUES(?,?,?,?::jsonb) ON CONFLICT DO NOTHING RETURNING transaction_id",
+                "INSERT INTO bank_webhook_events(transaction_id,deposit_id,received_at,payload) "
+                "VALUES(?,?,?,?::jsonb) ON CONFLICT DO NOTHING RETURNING transaction_id",
                 (txid, int(dep['id']) if dep else None, now(), json.dumps(payload, ensure_ascii=False)),
             ).fetchone()
             if not claimed:
                 con.rollback()
-                results.append({'transactionID': txid, 'duplicate': True})
+                results.append({'transactionID': txid, 'duplicate': True, 'reason': 'duplicate_transaction'})
                 continue
 
             if dep is None:
-                # Giao dịch hợp lệ đúng NAP<ID> nhưng chưa có đơn chờ: ghi lịch sử nạp mới.
                 dep = con.execute(
-                    "INSERT INTO deposits(user_id,amount,status,note,created_at) VALUES(?,?,'pending',?,?) RETURNING *",
-                    (uid, amount, new_match.group(0), now()),
+                    "INSERT INTO deposits(user_id,amount,status,note,created_at) "
+                    "VALUES(?,?,'pending',?,?) RETURNING *",
+                    (uid, amount, content or f'{QR_MEMO_PREFIX}{uid}', now()),
                 ).fetchone()
             did = int(dep['id'])
 
             con.execute('UPDATE users SET balance=balance+? WHERE user_id=?', (amount, uid))
-            balance = con.execute('SELECT balance,username,full_name FROM users WHERE user_id=?', (uid,)).fetchone()
+            balance = con.execute(
+                'SELECT balance,username,full_name FROM users WHERE user_id=?', (uid,)
+            ).fetchone()
             if not balance:
                 con.rollback()
-                results.append({'transactionID': txid, 'matched': False})
+                results.append({'transactionID': txid, 'matched': False, 'reason': 'balance_read_failed'})
                 continue
             con.execute(
-                "INSERT INTO balance_transactions(user_id,admin_id,action,amount,balance_after,note,created_at) VALUES(?,0,'deposit',?,?,?,?)",
+                "INSERT INTO balance_transactions(user_id,admin_id,action,amount,balance_after,note,created_at) "
+                "VALUES(?,0,'deposit',?,?,?,?)",
                 (uid, amount, balance['balance'], f'Thuê API Bank tự duyệt #{did} · {txid}', now()),
             )
-            con.execute("UPDATE deposits SET amount=?,status='approved',bank_transaction_id=? WHERE id=?", (amount, txid, did))
+            con.execute(
+                "UPDATE deposits SET amount=?,status='approved',bank_transaction_id=? WHERE id=?",
+                (amount, txid, did),
+            )
             approved = {
                 'uid': uid, 'amount': amount, 'balance': balance['balance'],
                 'username': balance['username'], 'full_name': balance['full_name'],
@@ -2538,12 +2740,15 @@ async def thueapibank_webhook(request: Request):
                 try:
                     await asyncio.to_thread(
                         _telegram_http, 'sendMessage',
-                        {'chat_id': aid, 'text': f'✅ NGÂN HÀNG TỰ DUYỆT #{did}\nID: {uid}\nSố tiền: {amount:,}đ\nGiao dịch: {txid}\nNội dung: {content}'},
+                        {'chat_id': aid,
+                         'text': f'✅ NGÂN HÀNG TỰ DUYỆT #{did}\nID: {uid}\nSố tiền: {amount:,}đ\n'
+                                 f'Giao dịch: {txid}\nNội dung: {content}'},
                     )
                 except Exception:
                     log.exception('Could not notify admin about bank deposit %s', did)
-            results.append({'transactionID': txid, 'approved': True, 'deposit_id': did})
+            results.append({'transactionID': txid, 'approved': True, 'deposit_id': did, 'amount': amount})
 
+    _log_bank_raw(request.headers, raw_body, f'processed: {json.dumps(results, ensure_ascii=False)[:500]}')
     return {'status': True, 'msg': 'OK', 'results': results}
 
 
